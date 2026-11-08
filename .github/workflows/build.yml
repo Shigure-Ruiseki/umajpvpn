@@ -1,0 +1,45 @@
+
+name: Build vg5
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Build EXE
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          go build -trimpath -ldflags="-s -w" -o dist/ovpngate-windows-amd64.exe ./cmd/ovpngate
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: vg5-windows-amd64
+          path: dist/ovpngate-windows-amd64.exe
+          if-no-files-found: error
+          retention-days: 30

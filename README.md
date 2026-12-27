@@ -8,6 +8,7 @@ UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN rela
 - Sorts servers by speed, auto-connects using the lowest reported ping, and saves favorites.
 - Excludes relays whose hostname starts with `public-vpn-`.
 - Routes only `api.games.umamusume.jp` through OpenVPN.
+- Checks for stable releases in the background at startup and notifies you when an update is available. Development builds skip this check; updates are never installed automatically.
 
 ## Installation
 
@@ -19,7 +20,7 @@ Run this command in PowerShell:
 irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
 ```
 
-The installer downloads the latest release and adds it to your user PATH.
+The installer downloads the latest release and adds it to your user PATH. Run the same command again to update an existing installation.
 
 ### Linux
 
@@ -33,6 +34,13 @@ cd umajpvpn
 
 The installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`.
 
+To update a source installation, pull the latest changes and rerun the installer from the repository directory:
+
+```bash
+git pull --ff-only
+./install.sh
+```
+
 The script also installs OpenVPN and `nslookup` if they are missing. Go and Git are required; sudo access is only needed when installing missing system packages.
 
 ## Usage
@@ -42,6 +50,8 @@ Start the application:
 ```bash
 umajpvpn
 ```
+
+At startup, UmaJPVPN checks GitHub for a newer stable release in the background. If one is found, it sends a desktop notification with the release link (Linux requires `notify-send`; macOS uses Notification Center; Windows uses a Windows toast notification). Network errors and GitHub rate limits are ignored so they do not delay startup or affect VPN functionality. The application does not download or install updates automatically.
 
 At startup, the application checks that `api.games.umamusume.jp` resolves to an IPv4 address. Linux also updates the managed entry in `/etc/hosts`; Windows uses system DNS and does not modify the hosts file. After an OpenVPN tunnel is established, the application sends a short HTTPS probe to the game API. HTTP 403/451 responses are treated as an explicit access block, and HTTP 429 is reported as rate-limited; connection or TLS failures are reported as unreachable rather than an IP ban. The tunnel is disconnected if the probe fails. Windows requests administrator permission when connecting.
 
@@ -71,6 +81,7 @@ internal/
   favstore/         Persistent favorite-server storage
   selector/         Japan server filtering
   ui/               Terminal user interface
+  updater/          GitHub stable-release version checker
   vpngate/          VPN Gate API client and server data
 install.ps1         Windows installer
 install.sh          Linux installer

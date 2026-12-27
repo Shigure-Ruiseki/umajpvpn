@@ -79,7 +79,12 @@ func DownloadAndInstall(ctx context.Context, release Release) error {
 		return fmt.Errorf("create update file beside executable (check write permissions): %w", err)
 	}
 	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
+	cleanupTemp := true
+	defer func() {
+		if cleanupTemp {
+			_ = os.Remove(tmpName)
+		}
+	}()
 	if _, err := tmp.Write(binary); err != nil {
 		tmp.Close()
 		return fmt.Errorf("write update binary: %w", err)
@@ -92,10 +97,18 @@ func DownloadAndInstall(ctx context.Context, release Release) error {
 		return fmt.Errorf("close update binary: %w", err)
 	}
 
+	var scheduleErr error
 	if runtime.GOOS == "windows" {
-		return scheduleWindowsReplace(executable, tmpName)
+		scheduleErr = scheduleWindowsReplace(executable, tmpName)
+	} else {
+		scheduleErr = scheduleUnixReplace(executable, tmpName)
 	}
-	return scheduleUnixReplace(executable, tmpName)
+	if scheduleErr != nil {
+		return scheduleErr
+	}
+	// The detached replacement helper now owns the temporary binary.
+	cleanupTemp = false
+	return nil
 }
 
 func download(ctx context.Context, url string) ([]byte, error) {

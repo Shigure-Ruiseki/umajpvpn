@@ -12,6 +12,7 @@ Terminal VPN Gate client for Uma Musume JP. Routes only the game API
 through Japanese VPN Gate relays.
 
 %install
+mkdir -p %{buildroot}%{_datadir}/applications
 install -Dpm0755 %{_sourcedir}/umajpvpn %{buildroot}%{_bindir}/umajpvpn
 sed 's|^Exec=AppRun$|Exec=%{_bindir}/umajpvpn|' %{_sourcedir}/umajpvpn.desktop > %{buildroot}%{_datadir}/applications/umajpvpn.desktop
 chmod 0644 %{buildroot}%{_datadir}/applications/umajpvpn.desktop

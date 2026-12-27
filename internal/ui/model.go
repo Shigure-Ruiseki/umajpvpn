@@ -50,7 +50,16 @@ type msgCancelled struct{}
 
 type msgSudoRefresh struct{}
 
-type msgUpdateChecked struct {\n\trelease *updater.Release\n\terr error\n}\n\ntype msgUpdateFinished struct {\n\terr error\n}\n\ntype Model struct {
+type msgUpdateChecked struct {
+	release *updater.Release
+	err error
+}
+
+type msgUpdateFinished struct {
+	err error
+}
+
+type Model struct {
 	phase      phase
 	width      int
 	height     int
@@ -72,13 +81,22 @@ type msgUpdateChecked struct {\n\trelease *updater.Release\n\terr error\n}\n\nty
 	autoCandidates   []vpngate.Server
 	autoIndex        int
 	autoLogs         []string
+	version          string
+	latestRelease    *updater.Release
+	updating         bool
+	updateErr        error
 }
 
 func InitialModel(store *favstore.Store, versions ...string) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
+	version := "dev"
+	if len(versions) > 0 && strings.TrimSpace(versions[0]) != "" {
+		version = strings.TrimSpace(versions[0])
+	}
 
 	return Model{
+		version:    version,
 		phase:      phaseLoading,
 		filter:     "all",
 		spinner:    s,
@@ -92,6 +110,7 @@ func (m Model) Init() tea.Cmd {
 		m.spinner.Tick,
 		fetchServers(),
 		sudoRefreshCmd(),
+		checkUpdateCmd(m.version),
 	)
 }
 
@@ -247,6 +266,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "s":
 			m.toggleFavorite()
+
+		case "u":
+			if m.latestRelease != nil && !m.updating {
+				m.updating = true
+				m.updateErr = nil
+				m.favStore.Save()
+				_ = connect.Disconnect()
+				return m, installUpdateCmd(*m.latestRelease)
+			}
 		}
 
 	case msgUpdateChecked:\n\t\tif msg.err == nil {\n\t\t\tm.latestRelease = msg.release\n\t\t}\n\n\tcase msgUpdateFinished:\n\t\tif msg.err != nil {\n\t\t\tm.updating = false\n\t\t\tm.updateErr = msg.err\n\t\t\treturn m, nil\n\t\t}\n\t\treturn m, tea.Quit\n\n\tcase msgServersFetched:
@@ -472,6 +500,15 @@ func (m Model) View() string {
 
 	case phaseAutoConnecting, phaseAutoFailed:
 		content = "\n" + renderAutoConnect(m)
+	}
+
+	if m.updating {
+		content += "\n\n" + WarningStyle.Render(m.spinner.View()+" downloading and installing update...")
+	} else if m.latestRelease != nil {
+		content += "\n\n" + GreenStyle.Render("Update available: "+m.latestRelease.TagName+" — press u to download and install")
+	}
+	if m.updateErr != nil {
+		content += "\n" + ErrorStyle.Render("Update failed: "+m.updateErr.Error())
 	}
 
 	if m.width == 0 && m.height == 0 {

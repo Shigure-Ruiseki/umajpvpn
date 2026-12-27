@@ -86,7 +86,7 @@ ICON_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
 APPLICATIONS_DIR="$DATA_HOME/applications"
 mkdir -p "$ICON_DIR" "$APPLICATIONS_DIR"
 install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$ICON_DIR/umajpvpn.png"
-install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.desktop" "$APPLICATIONS_DIR/umajpvpn.desktop"
+sed "s|^Exec=AppRun$|Exec=\"$INSTALL_DIR/umajpvpn\"|" "$ROOT_DIR/packaging/linux/umajpvpn.desktop" > "$APPLICATIONS_DIR/umajpvpn.desktop"
 log "Installed desktop launcher and icon."
 
 log "Installation complete."

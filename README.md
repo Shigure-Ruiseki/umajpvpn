@@ -21,15 +21,22 @@ Download the latest release from [GitHub Releases](https://github.com/Shigure-Ru
   ./umajpvpn-linux-amd64.AppImage
   ```
 
-- **ARM64:** download and extract the `linux-arm64.tar.gz` archive, then run the `umajpvpn` binary.
+- **ARM64:** download and extract the `linux-arm64.tar.gz` archive, then install the binary and desktop launcher:
+
+  ```bash
+  chmod +x packaging/linux/install-binary.sh
+  ./packaging/linux/install-binary.sh
+  ```
+
+  Run `umajpvpn` from a terminal or launch it from your desktop app menu.
 
 ### Windows
 
-Download and run `umajpvpn-windows-amd64.msi`. OpenVPN must be installed separately and available on PATH.
+Download and run `umajpvpn-windows-amd64.msi`. It adds a UmaJPVPN shortcut to the Start Menu. OpenVPN must be installed separately and available on PATH.
 
 ### macOS
 
-Download and install `umajpvpn-macos-universal.pkg`:
+Download and install `umajpvpn-macos-universal.pkg`. It installs both the universal CLI binary and a UmaJPVPN app in Applications; launching the app opens Terminal:
 
 ```bash
 sudo installer -pkg umajpvpn-macos-universal.pkg -target /

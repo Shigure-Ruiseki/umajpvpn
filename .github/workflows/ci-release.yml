@@ -118,9 +118,8 @@ jobs:
           set -euo pipefail
           cp README.md dist/package/
           if [ "$GOOS" = "linux" ]; then
-            cp install.sh dist/package/
             mkdir -p dist/package/packaging/linux
-            cp packaging/linux/umajpvpn.png packaging/linux/umajpvpn.desktop dist/package/packaging/linux/
+            cp packaging/linux/umajpvpn.png packaging/linux/umajpvpn.desktop packaging/linux/install-binary.sh dist/package/packaging/linux/
           fi
           tar -czf "dist/umajpvpn-$VERSION-$GOOS-$GOARCH.tar.gz" -C dist/package .
       - name: Package Windows binary

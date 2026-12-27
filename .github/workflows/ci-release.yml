@@ -191,7 +191,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
           else
-            version="dev-${GITHUB_SHA:0:7}"
+            version="0.0.0"
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Build universal macOS binary and PKG

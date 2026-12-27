@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
 	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
@@ -50,6 +51,10 @@ type tuiModel struct {
 	connected  *vpngate.Server
 	assignedIP string
 	connErr    error
+	autoConnecting bool
+	autoCurrent *vpngate.Server
+	autoCancel chan struct{}
+	autoLogs []string
 
 	favStore         *favstore.Store
 	offlineFavorites []vpngate.Server
@@ -57,9 +62,13 @@ type tuiModel struct {
 }
 
 type connResult struct {
-	cancelled bool
-	ip        string
-	err       error
+	cancelled    bool
+	ip           string
+	err          error
+	auto         bool
+	attempting   *vpngate.Server
+	failedServer *vpngate.Server
+	server       *vpngate.Server
 }
 
 func newTUIModel() *tuiModel {
@@ -299,6 +308,36 @@ func emitStr(scr tcell.Screen, x, y int, s string, st tcell.Style, w int) {
 }
 
 func (m *tuiModel) resolveConn(res connResult) {
+	if res.auto {
+		switch {
+		case res.cancelled:
+			m.autoConnecting = false
+			m.autoCurrent = nil
+			m.autoCancel = nil
+			m.status = "auto-connect cancelled"
+		case res.attempting != nil:
+			m.autoCurrent = res.attempting
+			m.status = fmt.Sprintf("trying %s (%d ms)", res.attempting.HostName, res.attempting.Ping)
+		case res.failedServer != nil:
+			m.autoLogs = append(m.autoLogs, fmt.Sprintf("%s (%d ms): %v", res.failedServer.HostName, res.failedServer.Ping, res.err))
+		case res.server != nil:
+			m.autoConnecting = false
+			m.autoCurrent = nil
+			m.autoCancel = nil
+			m.connected = res.server
+			m.detail = res.server
+			m.assignedIP = res.ip
+			m.connErr = nil
+			m.status = "auto-connected to " + res.server.HostName
+		case res.err != nil:
+			m.autoConnecting = false
+			m.autoCurrent = nil
+			m.autoCancel = nil
+			m.connErr = res.err
+			m.status = "auto-connect failed: " + res.err.Error()
+		}
+		return
+	}
 	m.connecting = false
 	switch {
 	case res.cancelled:
@@ -328,6 +367,21 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 	yellow := base.Foreground(tcell.GetColor(tuiColorWarning))
 	errSt := base.Foreground(tcell.GetColor(tuiColorError))
 	sel := base.Background(tcell.GetColor("#3D6B52"))
+
+	if m.autoConnecting {
+		emitStr(scr, 0, 0, "umajpvpn  auto-connect", purpleLt, w)
+		if m.autoCurrent != nil {
+			emitStr(scr, 0, 2, fmt.Sprintf("trying %s  %d ms  %s", m.autoCurrent.HostName, m.autoCurrent.Ping, m.autoCurrent.IP), yellow, w)
+		}
+		for i, line := range m.autoLogs {
+			if i >= h-6 {
+				break
+			}
+			emitStr(scr, 0, 4+i, line, muted, w)
+		}
+		emitStr(scr, 0, h-2, "esc cancel   q quit", muted, w)
+		return
+	}
 
 	if m.detail != nil {
 		d := m.detail
@@ -394,7 +448,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 	}
 	header += fmt.Sprintf("  (%d)", len(m.filtered))
 	emitStr(scr, 0, 0, header, purpleLt, w)
-	emitStr(scr, 0, 1, "r ref  a all  f fast  v fav  c country  s star  enter  q quit", muted, w)
+	emitStr(scr, 0, 1, "x auto  r ref  a all  f fast  v fav  c country  s star  enter  q quit", muted, w)
 
 	if m.loading {
 		emitStr(scr, 0, tuiHeaderRows, "fetching...", green, w)
@@ -463,6 +517,70 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 		}
 	}
 	emitStr(scr, 0, h-tuiFooterRows+1, pos, muted, w)
+}
+
+func startAutoConnect(m *tuiModel, resCh chan connResult) {
+	candidates, err := selector.Filter(m.all, selector.Options{
+		CountryCode:   "JP",
+		ExcludedCIDRs: selector.DefaultExcludedCIDRs,
+	})
+	if err != nil {
+		m.status = "auto-connect: " + err.Error()
+		return
+	}
+	candidates = selector.SortByPing(candidates)
+	const maxAttempts = 5
+	if len(candidates) > maxAttempts {
+		candidates = candidates[:maxAttempts]
+	}
+	if len(candidates) == 0 {
+		m.status = "auto-connect: no eligible Japan VPN Gate servers"
+		return
+	}
+
+	cancelCh := make(chan struct{})
+	m.autoCancel = cancelCh
+	m.autoConnecting = true
+	m.autoLogs = nil
+	m.autoCurrent = &candidates[0]
+	m.status = "auto-connecting using lowest VPN Gate ping"
+
+	go func() {
+		for _, candidate := range candidates {
+			current := candidate
+			select {
+			case <-cancelCh:
+				resCh <- connResult{auto: true, cancelled: true}
+				return
+			default:
+			}
+			resCh <- connResult{auto: true, attempting: &current}
+
+			_, connectErr := connect.Connect(current.HostName, current.OvpnConfig)
+			if connectErr == nil {
+				ip, waitErr := connect.WaitForTunnel()
+				if errors.Is(waitErr, connect.ErrCancelConnect) {
+					resCh <- connResult{auto: true, cancelled: true}
+					return
+				}
+				if waitErr == nil {
+					resCh <- connResult{auto: true, server: &current, ip: ip}
+					return
+				}
+				connectErr = waitErr
+			}
+
+			_ = connect.Disconnect()
+			select {
+			case <-cancelCh:
+				resCh <- connResult{auto: true, cancelled: true}
+				return
+			default:
+			}
+			resCh <- connResult{auto: true, failedServer: &current, err: connectErr}
+		}
+		resCh <- connResult{auto: true, err: fmt.Errorf("all %d lowest-ping servers failed", len(candidates))}
+	}()
 }
 
 func startConnect(m *tuiModel, resCh chan connResult) {

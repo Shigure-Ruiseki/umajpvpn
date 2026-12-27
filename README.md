@@ -21,6 +21,7 @@ Requires Git and Go. Clone the repository and run the installer:
 ```bash
 git clone https://github.com/Shigure-Ruiseki/umajpvpn.git
 cd umajpvpn
+chmod +x install.sh
 ./install.sh
 ```
 

@@ -10,6 +10,21 @@ cd "$ROOT_DIR"
 command -v go >/dev/null 2>&1 || die "Go is required. Install Go from https://go.dev/dl/."
 command -v git >/dev/null 2>&1 || die "Git is required."
 
+# Read the distribution metadata before installing system dependencies.
+DISTRO_ID=""
+DISTRO_LIKE=""
+if [[ -r /etc/os-release ]]; then
+  . /etc/os-release
+  DISTRO_ID="${ID:-}"
+  DISTRO_LIKE="${ID_LIKE:-}"
+fi
+
+# CachyOS and other Arch derivatives identify themselves through ID_LIKE=arch.
+IS_ARCH=false
+case " ${DISTRO_ID,,} ${DISTRO_LIKE,,} " in
+  *" arch "*) IS_ARCH=true ;;
+esac
+
 if ! command -v nslookup >/dev/null 2>&1; then
   log "nslookup not found; attempting to install DNS utilities."
   if command -v apt-get >/dev/null 2>&1; then
@@ -17,7 +32,7 @@ if ! command -v nslookup >/dev/null 2>&1; then
     sudo apt-get install -y dnsutils
   elif command -v dnf >/dev/null 2>&1; then
     sudo dnf install -y bind-utils
-  elif command -v pacman >/dev/null 2>&1; then
+  elif [[ "$IS_ARCH" == true ]] && command -v pacman >/dev/null 2>&1; then
     sudo pacman -Sy --needed --noconfirm bind-tools
   elif command -v zypper >/dev/null 2>&1; then
     sudo zypper --non-interactive install bind-utils
@@ -35,7 +50,7 @@ if ! command -v openvpn >/dev/null 2>&1; then
     sudo apt-get install -y openvpn
   elif command -v dnf >/dev/null 2>&1; then
     sudo dnf install -y openvpn
-  elif command -v pacman >/dev/null 2>&1; then
+  elif [[ "$IS_ARCH" == true ]] && command -v pacman >/dev/null 2>&1; then
     sudo pacman -Sy --needed --noconfirm openvpn
   elif command -v zypper >/dev/null 2>&1; then
     sudo zypper --non-interactive install openvpn
@@ -47,19 +62,14 @@ if ! command -v openvpn >/dev/null 2>&1; then
 fi
 
 # Install through the native package manager so package removal works normally.
-DISTRO_ID=""
-if [[ -r /etc/os-release ]]; then
-  . /etc/os-release
-  DISTRO_ID="${ID:-}"
+if [[ "$IS_ARCH" == true ]]; then
+  command -v makepkg >/dev/null 2>&1 || die "makepkg is required. Install base-devel."
+  (cd "$ROOT_DIR/packaging/arch" && makepkg -si --noconfirm)
+  log "Installed as an Arch package. Remove with: sudo pacman -R umajpvpn"
+  exit 0
 fi
 
 case "$DISTRO_ID" in
-  arch|endeavouros|manjaro)
-    command -v makepkg >/dev/null 2>&1 || die "makepkg is required. Install base-devel."
-    (cd "$ROOT_DIR/packaging/arch" && makepkg -si --noconfirm)
-    log "Installed as an Arch package. Remove with: sudo pacman -R umajpvpn"
-    exit 0
-    ;;
   debian|ubuntu|linuxmint|pop)
     if ! command -v dpkg-deb >/dev/null 2>&1; then
       sudo apt-get update
@@ -72,7 +82,7 @@ case "$DISTRO_ID" in
     fi
     ;;
   *)
-    die "Unsupported distribution for native package installation: $DISTRO_ID"
+    die "Unsupported distribution for native package installation: $DISTRO_ID (ID_LIKE: ${DISTRO_LIKE:-none})"
     ;;
 esac
 
@@ -85,39 +95,5 @@ BUILD_VERSION="${BUILD_VERSION#v}"
 log "Building UmaJPVPN v$BUILD_VERSION..."
 GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
 
-
 UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" bash "$ROOT_DIR/packaging/linux/build-package.sh"
 log "Installed as a native package. Use your package manager to remove it."
-exit 0
-
-case ":${PATH:-}:" in
-  *":$INSTALL_DIR:"*)
-    log "$INSTALL_DIR is already in PATH."
-    ;;
-  *)
-    if [[ "${SHELL##*/}" == "fish" ]] && command -v fish >/dev/null 2>&1; then
-      if fish -c 'fish_add_path -U -- "$argv[1]"' "$INSTALL_DIR"; then
-        log "Added $INSTALL_DIR to Fish's universal PATH."
-      else
-        log "Could not update Fish PATH automatically."
-        printf 'Run: fish_add_path -U %q\n' "$INSTALL_DIR"
-      fi
-    else
-      log "$INSTALL_DIR is not currently in PATH."
-      printf 'Add this to your shell configuration:\n  export PATH="%s:$PATH"\n' "$INSTALL_DIR"
-    fi
-    ;;
-esac
-
-# Register the same app icon and terminal launcher for desktop environments.
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-ICON_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
-APPLICATIONS_DIR="$DATA_HOME/applications"
-mkdir -p "$ICON_DIR" "$APPLICATIONS_DIR"
-install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$ICON_DIR/umajpvpn.png"
-sed "s|^Exec=AppRun$|Exec=\"$INSTALL_DIR/umajpvpn\"|" "$ROOT_DIR/packaging/linux/umajpvpn.desktop" > "$APPLICATIONS_DIR/umajpvpn.desktop"
-log "Installed desktop launcher and icon."
-
-log "Installation complete."
-printf 'Binary: %s/umajpvpn\n' "$INSTALL_DIR"
-printf 'Run:    umajpvpn\n'

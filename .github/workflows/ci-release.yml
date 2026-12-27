@@ -210,7 +210,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist pkgroot/usr/local/bin
+          mkdir -p dist pkgroot/usr/local/bin pkgroot/Applications
           for arch in amd64 arm64; do
             GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/umajpvpn-$arch" ./cmd/umajpvpn/
           done

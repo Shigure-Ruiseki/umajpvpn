@@ -28,12 +28,10 @@ func main() {
 		return
 	}
 
-	go checkForUpdates()
-
 	if err := connect.PrepareGameAPIHosts(); err != nil {
 		fmt.Fprintf(os.Stderr, "error: cannot resolve %s: %v\n", connect.GameAPIHostname, err)
 		os.Exit(1)
 	}
 
-	os.Exit(runTUI())
+	os.Exit(runTUI(Version))
 }

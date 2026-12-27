@@ -96,7 +96,8 @@ jobs:
             sudo apt-get install -y rpm
             debroot="$RUNNER_TEMP/debroot"
             install -Dm0755 "dist/package/$binary" "$debroot/usr/bin/umajpvpn"
-            install -Dm0644 packaging/linux/umajpvpn.desktop "$debroot/usr/share/applications/umajpvpn.desktop"
+            install -Dm0644 packaging/linux/umajpvpn.desktop "$RUNNER_TEMP/umajpvpn.desktop"
+            sed 's|^Exec=AppRun$|Exec=/usr/bin/umajpvpn|' "$RUNNER_TEMP/umajpvpn.desktop" > "$debroot/usr/share/applications/umajpvpn.desktop"
             install -Dm0644 packaging/linux/umajpvpn.png "$debroot/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
             mkdir -p "$debroot/DEBIAN"
             cat > "$debroot/DEBIAN/control" <<EOF

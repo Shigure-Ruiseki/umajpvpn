@@ -86,9 +86,22 @@ jobs:
           if [ "$GOOS" = "windows" ]; then
             binary="umajpvpn.exe"
           fi
-          CGO_ENABLED=0 go build -trimpath \
-            -ldflags="-s -w -X main.Version=$VERSION" \
-            -o "dist/package/$binary" ./cmd/umajpvpn/
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/package/$binary" ./cmd/umajpvpn/
+      - name: Package Linux AppImage
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          set -euo pipefail
+          appdir="dist/UmaJPVPN.AppDir"
+          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/scalable/apps"
+          install -m 0755 dist/package/umajpvpn "$appdir/usr/bin/umajpvpn"
+          install -m 0755 packaging/linux/AppRun "$appdir/AppRun"
+          install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/umajpvpn.desktop"
+          install -m 0644 packaging/linux/umajpvpn.svg "$appdir/umajpvpn.svg"
+          install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/usr/share/applications/umajpvpn.desktop"
+          install -m 0644 packaging/linux/umajpvpn.svg "$appdir/usr/share/icons/hicolor/scalable/apps/umajpvpn.svg"
+          curl -fsSL https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -o dist/appimagetool
+          chmod +x dist/appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 dist/appimagetool --no-appstream "$appdir" dist/umajpvpn-linux-amd64.AppImage
       - name: Package Unix binary
         if: matrix.goos != 'windows'
         env:
@@ -109,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           cp README.md install.ps1 dist/package/
-          cp dist/package/umajpvpn.exe "dist/umajpvpn-windows-amd64.exe"
+          cp dist/package/umajpvpn.exe dist/umajpvpn-windows-amd64.exe
           (cd dist/package && zip -q -r "../umajpvpn-$VERSION-windows-amd64.zip" .)
       - uses: actions/upload-artifact@v4
         with:
@@ -118,9 +131,91 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  package-windows:
+    name: Windows MSI installer
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Resolve installer version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          } else {
+            $version = "0.0.0"
+          }
+          "PRODUCT_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build Windows binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/package | Out-Null
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags="-s -w -X main.Version=$env:PRODUCT_VERSION" -o dist/package/umajpvpn.exe ./cmd/umajpvpn/
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 4.0.5
+          wix --version
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          $sourceDir = (Resolve-Path "dist/package").Path
+          wix build packaging/windows/umajpvpn.wxs -d "ProductVersion=$env:PRODUCT_VERSION" -d "SourceDir=$sourceDir" -o "dist/umajpvpn-windows-amd64.msi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: umajpvpn-windows-installer
+          path: dist/umajpvpn-windows-amd64.msi
+          if-no-files-found: error
+          retention-days: 7
+
+  package-macos:
+    name: macOS universal PKG installer
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Resolve installer version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA:0:7}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build universal macOS binary and PKG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist pkgroot/usr/local/bin
+          for arch in amd64 arm64; do
+            GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/umajpvpn-$arch" ./cmd/umajpvpn/
+          done
+          lipo -create -output pkgroot/usr/local/bin/umajpvpn dist/umajpvpn-amd64 dist/umajpvpn-arm64
+          chmod 0755 pkgroot/usr/local/bin/umajpvpn
+          lipo -info pkgroot/usr/local/bin/umajpvpn
+          pkgbuild --root pkgroot --identifier com.shigure-ruiseki.umajpvpn --version "$VERSION" --install-location / --ownership recommended dist/umajpvpn-macos-universal.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: umajpvpn-macos-installer
+          path: dist/umajpvpn-macos-universal.pkg
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
-    needs: [test, build]
+    needs: [test, build, package-windows, package-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

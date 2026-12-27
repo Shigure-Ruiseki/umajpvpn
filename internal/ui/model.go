@@ -268,10 +268,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleFavorite()
 
 		case "u":
-			if m.latestRelease != nil && !m.updating {
+			if m.latestRelease != nil && !m.updating && m.phase != phaseConnecting && m.phase != phaseAutoConnecting {
 				m.updating = true
 				m.updateErr = nil
-				m.favStore.Save()
+				if m.favStore != nil {
+					_ = m.favStore.Save()
+				}
 				_ = connect.Disconnect()
 				return m, installUpdateCmd(*m.latestRelease)
 			}

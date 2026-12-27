@@ -10,10 +10,6 @@ cd "$ROOT_DIR"
 command -v go >/dev/null 2>&1 || die "Go is required. Install Go from https://go.dev/dl/."
 command -v git >/dev/null 2>&1 || die "Git is required."
 
-INSTALL_DIR="${INSTALL_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}"
-[[ -n "$INSTALL_DIR" ]] || die "Installation directory cannot be empty."
-mkdir -p "$INSTALL_DIR"
-
 if ! command -v nslookup >/dev/null 2>&1; then
   log "nslookup not found; attempting to install DNS utilities."
   if command -v apt-get >/dev/null 2>&1; then

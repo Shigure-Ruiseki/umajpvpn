@@ -86,6 +86,11 @@ func parseCSV(body io.Reader) ([]Server, error) {
 			continue
 		}
 
+		// Only parse Japan VPN Gate relays for UmaJPVPN.
+		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") {
+			continue
+		}
+
 		// Skip CSV header if present.
 		if strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
 			continue

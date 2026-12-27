@@ -1,13 +1,13 @@
 $ErrorActionPreference = "Stop"
 
-$Repo   = "kurojs/ovpngate"
-$AppDir = Join-Path $env:LOCALAPPDATA "ovpngate"
-$Exe    = Join-Path $AppDir "ovpngate.exe"
+$Repo   = "Shigure-Ruiseki/umajpvpn"
+$AppDir = Join-Path $env:LOCALAPPDATA "UmaJPVPN"
+$Exe    = Join-Path $AppDir "umajpvpn.exe"
 
-Write-Host "==> ovpngate installer" -ForegroundColor Cyan
+Write-Host "==> umajpvpn installer" -ForegroundColor Cyan
 
 try {
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "ovpngate-installer" }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "umajpvpn-installer" }
     $version = $release.tag_name.TrimStart("v")
     Write-Host "==> Latest version: v$version" -ForegroundColor Green
 } catch {
@@ -21,10 +21,10 @@ if (Test-Path $Exe) {
         if ($current -match "\d+\.\d+\.\d+") {
             $installedVersion = $Matches[0]
             if ($installedVersion -eq $version) {
-                Write-Host "==> ovpngate already at v$version 窶・nothing to do." -ForegroundColor Green
+                Write-Host "==> umajpvpn already at v$version 窶・nothing to do." -ForegroundColor Green
                 exit 0
             } else {
-                Write-Host "==> Updating ovpngate v$installedVersion -> v$version" -ForegroundColor Yellow
+                Write-Host "==> Updating umajpvpn v$installedVersion -> v$version" -ForegroundColor Yellow
             }
         }
     } catch {
@@ -32,8 +32,8 @@ if (Test-Path $Exe) {
     }
 }
 
-$assetUrl = "https://github.com/$Repo/releases/download/v$version/ovpngate-windows-amd64.exe"
-$tmp = Join-Path $env:TEMP "ovpngate-download.exe"
+$assetUrl = "https://github.com/$Repo/releases/download/v$version/umajpvpn-windows-amd64.exe"
+$tmp = Join-Path $env:TEMP "umajpvpn-download.exe"
 Write-Host "==> Downloading v$version ..." -ForegroundColor Cyan
 try {
     Invoke-WebRequest -Uri $assetUrl -OutFile $tmp -UseBasicParsing
@@ -54,6 +54,6 @@ if ($userPath -notlike "*$AppDir*") {
     Write-Host "==> ""$AppDir"" already in PATH." -ForegroundColor Gray
 }
 
-Write-Host "==> ovpngate v$version installed at:" -ForegroundColor Green
+Write-Host "==> umajpvpn v$version installed at:" -ForegroundColor Green
 Write-Host "    $Exe"
-Write-Host "==> Open a NEW terminal and run:  ovpngate" -ForegroundColor Cyan
+Write-Host "==> Open a NEW terminal and run:  umajpvpn" -ForegroundColor Cyan

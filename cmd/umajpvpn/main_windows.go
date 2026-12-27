@@ -7,7 +7,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/kurojs/ovpngate/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 )
 
 func main() {
@@ -26,6 +26,11 @@ func main() {
 	case len(os.Args) == 2 && os.Args[1] == "--console-diagnose":
 		consoleDump()
 		return
+	}
+
+	if err := connect.PrepareGameAPIHosts(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: cannot resolve %s: %v\n", connect.GameAPIHostname, err)
+		os.Exit(1)
 	}
 
 	os.Exit(runTUI())

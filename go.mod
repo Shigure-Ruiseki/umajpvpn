@@ -1,4 +1,4 @@
-module github.com/kurojs/ovpngate
+module github.com/shigure-ruiseki/umajpvpn
 
 go 1.26.3
 

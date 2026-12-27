@@ -8,8 +8,9 @@ import (
 	"os/exec"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/kurojs/ovpngate/internal/favstore"
-	"github.com/kurojs/ovpngate/internal/ui"
+	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/ui"
 )
 
 func main() {
@@ -28,6 +29,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: sudo authentication failed\n")
 			os.Exit(1)
 		}
+	}
+
+	if err := connect.PrepareGameAPIHosts(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: cannot prepare %s in /etc/hosts: %v\n", connect.GameAPIHostname, err)
+		os.Exit(1)
 	}
 
 	favPath, err := favstore.DefaultPath()

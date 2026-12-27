@@ -20,16 +20,12 @@ func renderDetail(m Model) string {
 	if isFav {
 		favText := GreenStyle.Render("★ favorite")
 		if alias := m.favStore.Get(s.IP); alias != nil && alias.Alias != "" {
-			favText = GreenStyle.Render("★ favorite \u2014 " + alias.Alias)
+			favText = GreenStyle.Render("★ favorite — " + alias.Alias)
 		}
 		b.WriteString(favText + "\n")
 	}
 
-	titleStyle := TitleStyle
-	if m.titleAnim%2 == 1 {
-		titleStyle = TitleStyleGreen
-	}
-	title := titleStyle.Render(countryFlag(s.CountryShort) + " " + s.CountryLong)
+	title := TitleStyle.Render(countryFlag(s.CountryShort) + " " + s.CountryLong)
 	b.WriteString(title + "\n")
 	b.WriteString(SubtitleStyle.Render(s.HostName) + "\n")
 	b.WriteString(MutedStyle.Render(s.IP) + "\n\n")
@@ -61,7 +57,7 @@ func renderDetail(m Model) string {
 		b.WriteString(WarningStyle.Render(m.spinner.View()+" connecting...") + "\n")
 		b.WriteString(KeyHint("esc", "Cancel") + "\n\n")
 	case phaseConnected:
-		b.WriteString(GreenStyle.Render("\u25cf connected \u2014 "+m.assignedIP) + "\n")
+		b.WriteString(GreenStyle.Render("● connected — "+m.assignedIP) + "\n")
 		b.WriteString(KeyHint("d", "Disconnect") + "\n\n")
 	default:
 		b.WriteString(KeyHint("enter", "Connect") + "\n\n")

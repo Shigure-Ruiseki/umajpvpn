@@ -51,6 +51,9 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 	if err := ensureElevation(); err != nil {
 		return 0, err
 	}
+	if err := ensureGameAPIHosts(); err != nil {
+		return 0, err
+	}
 
 	sanitized := sanitizeConfig(ovpnConfig)
 	if err := os.WriteFile(currentFile, sanitized, 0600); err != nil {
@@ -61,6 +64,8 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 		"--config", currentFile,
 		"--verb", "4",
 		"--status", currentStatusPath, "2",
+		"--route-nopull",
+		"--route", gameAPIHostname,
 	}
 	if cipher := extractCipher(ovpnConfig); cipher != "" {
 		args = append(args,
@@ -129,6 +134,10 @@ func WaitForTunnel() (string, error) {
 				return "", err
 			}
 			if ip, ok := findTunnelIP(); ok {
+				if err := CheckGameAPI(); err != nil {
+					_ = Disconnect()
+					return "", err
+				}
 				return ip, nil
 			}
 		}
@@ -143,7 +152,7 @@ func Disconnect() error {
 
 func prepareTempDir() error {
 	var err error
-	tempDir, err = os.MkdirTemp("", "ovpngate-*")
+	tempDir, err = os.MkdirTemp("", "umajpvpn-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp directory: %w", err)
 	}

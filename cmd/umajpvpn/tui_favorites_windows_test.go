@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/kurojs/ovpngate/internal/favstore"
-	"github.com/kurojs/ovpngate/internal/vpngate"
+	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 func newFavModel(t *testing.T) *tuiModel {

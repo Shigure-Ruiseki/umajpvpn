@@ -30,7 +30,7 @@ func (c *captureOutput) WriteString(s string) (int, error) {
 }
 
 func consoleDump() {
-	fmt.Println("== ovpngate console diagnostic ==")
+	fmt.Println("== umajpvpn console diagnostic ==")
 	fmt.Println(Version)
 
 	ver := windows.RtlGetVersion()
@@ -127,7 +127,7 @@ func consoleDump() {
 	fmt.Println("-- environment --")
 	for _, k := range []string{
 		"WT_SESSION", "WT_PROFILE_ID", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION",
-		"ConEmuANSI", "ANSICON", "MSYSTEM", "OVPNGATE_CONPTY",
+		"ConEmuANSI", "ANSICON", "MSYSTEM", "UMAJPVPN_CONPTY",
 	} {
 		if v, ok := os.LookupEnv(k); ok {
 			fmt.Printf("%s=%s\n", k, v)

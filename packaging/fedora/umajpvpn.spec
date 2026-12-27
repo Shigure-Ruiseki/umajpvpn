@@ -13,7 +13,8 @@ through Japanese VPN Gate relays.
 
 %install
 install -Dpm0755 %{_sourcedir}/umajpvpn %{buildroot}%{_bindir}/umajpvpn
-install -Dpm0644 %{_sourcedir}/umajpvpn.desktop %{buildroot}%{_datadir}/applications/umajpvpn.desktop
+sed 's|^Exec=AppRun$|Exec=%{_bindir}/umajpvpn|' %{_sourcedir}/umajpvpn.desktop > %{buildroot}%{_datadir}/applications/umajpvpn.desktop
+chmod 0644 %{buildroot}%{_datadir}/applications/umajpvpn.desktop
 install -Dpm0644 %{_sourcedir}/umajpvpn.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/umajpvpn.png
 
 %files

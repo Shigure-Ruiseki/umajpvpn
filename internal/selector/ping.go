@@ -18,6 +18,9 @@ func SortByPing(servers []vpngate.Server) []vpngate.Server {
 		if leftUnknown != rightUnknown {
 			return !leftUnknown
 		}
+		if leftUnknown {
+			return left.Speed > right.Speed
+		}
 		if left.Ping != right.Ping {
 			return left.Ping < right.Ping
 		}

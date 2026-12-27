@@ -13,6 +13,7 @@ import (
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
+	"github.com/shigure-ruiseki/umajpvpn/internal/update"
 	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
@@ -49,6 +50,15 @@ type msgCancelled struct{}
 
 type msgSudoRefresh struct{}
 
+type msgUpdateChecked struct {
+	release *updater.Release
+	err     error
+}
+
+type msgUpdateFinished struct {
+	err error
+}
+
 type Model struct {
 	phase      phase
 	width      int
@@ -71,13 +81,22 @@ type Model struct {
 	autoCandidates   []vpngate.Server
 	autoIndex        int
 	autoLogs         []string
+	version          string
+	latestRelease    *updater.Release
+	updating         bool
+	updateErr        error
 }
 
-func InitialModel(store *favstore.Store) Model {
+func InitialModel(store *favstore.Store, versions ...string) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
+	version := "dev"
+	if len(versions) > 0 && strings.TrimSpace(versions[0]) != "" {
+		version = strings.TrimSpace(versions[0])
+	}
 
 	return Model{
+		version:    version,
 		phase:      phaseLoading,
 		filter:     "all",
 		spinner:    s,
@@ -91,6 +110,7 @@ func (m Model) Init() tea.Cmd {
 		m.spinner.Tick,
 		fetchServers(),
 		sudoRefreshCmd(),
+		checkUpdateCmd(m.version),
 	)
 }
 
@@ -246,7 +266,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "s":
 			m.toggleFavorite()
+
+		case "u":
+			if m.latestRelease != nil && !m.updating && m.phase != phaseConnecting && m.phase != phaseAutoConnecting {
+				m.updating = true
+				m.updateErr = nil
+				if m.favStore != nil {
+					_ = m.favStore.Save()
+				}
+				_ = connect.Disconnect()
+				return m, installUpdateCmd(*m.latestRelease)
+			}
 		}
+
+	case msgUpdateChecked:
+		if msg.err == nil {
+			m.latestRelease = msg.release
+		}
+
+	case msgUpdateFinished:
+		if msg.err != nil {
+			m.updating = false
+			m.updateErr = msg.err
+			return m, nil
+		}
+		return m, tea.Quit
 
 	case msgServersFetched:
 		if msg.err != nil {
@@ -471,6 +515,15 @@ func (m Model) View() string {
 
 	case phaseAutoConnecting, phaseAutoFailed:
 		content = "\n" + renderAutoConnect(m)
+	}
+
+	if m.updating {
+		content += "\n\n" + WarningStyle.Render(m.spinner.View()+" downloading and installing update...")
+	} else if m.latestRelease != nil {
+		content += "\n\n" + GreenStyle.Render("Update available: "+m.latestRelease.TagName+" — press u to download and install")
+	}
+	if m.updateErr != nil {
+		content += "\n" + ErrorStyle.Render("Update failed: "+m.updateErr.Error())
 	}
 
 	if m.width == 0 && m.height == 0 {

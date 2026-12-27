@@ -16,22 +16,24 @@
     </Feature>
   </Package>
 
-  <StandardDirectory Id="LocalAppDataFolder">
-    <Directory Id="INSTALLFOLDER" Name="UmaJPVPN">
-      <Component Id="UmaJPVPNExecutable" Guid="*">
-        <File
-          Id="UmaJPVPNExe"
-          Source="$(var.SourceDir)\umajpvpn.exe"
-          KeyPath="yes" />
-        <Environment
-          Id="UserPath"
-          Name="PATH"
-          Value="[INSTALLFOLDER]"
-          Permanent="no"
-          Part="last"
-          Action="set"
-          System="no" />
-      </Component>
-    </Directory>
-  </StandardDirectory>
+  <Fragment>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="UmaJPVPN">
+        <Component Id="UmaJPVPNExecutable" Guid="*">
+          <File
+            Id="UmaJPVPNExe"
+            Source="$(var.SourceDir)\\umajpvpn.exe"
+            KeyPath="yes" />
+          <Environment
+            Id="UserPath"
+            Name="PATH"
+            Value="[INSTALLFOLDER]"
+            Permanent="no"
+            Part="last"
+            Action="set"
+            System="no" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Fragment>
 </Wix>

@@ -237,6 +237,8 @@ jobs:
 
   package-macos:
     name: macOS universal PKG installer
+    # PKG creation requires a macOS host; run it only for version tags, not PR checks.
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: test
     # Pin the runner image instead of following the moving macos-latest alias.
     runs-on: macos-15
@@ -298,7 +300,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [test, build, package-windows, package-macos]
+    # Publish cross-platform assets without waiting for the macOS hosted runner.
+    needs: [test, build, package-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -321,3 +324,21 @@ jobs:
           name: UmaJPVPN ${{ github.ref_name }}
           generate_release_notes: true
           files: release_assets/*
+
+  release-macos:
+    name: Upload macOS PKG to GitHub Release
+    needs: [release, package-macos]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success' && needs.package-macos.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: umajpvpn-macos-installer
+          path: release_assets
+      - name: Upload macOS installer to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" release_assets/umajpvpn-macos-universal.pkg --clobber

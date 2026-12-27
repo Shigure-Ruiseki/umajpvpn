@@ -676,8 +676,8 @@ func runTUI() int {
 						if m.autoCancel != nil {
 							close(m.autoCancel)
 							m.autoCancel = nil
+							connect.Cancel()
 						}
-						connect.Cancel()
 						m.status = "cancelling auto-connect..."
 						draw()
 					} else if m.detail != nil {
@@ -743,8 +743,8 @@ func runTUI() int {
 							if m.autoCancel != nil {
 								close(m.autoCancel)
 								m.autoCancel = nil
+								connect.Cancel()
 							}
-							connect.Cancel()
 							return 0
 						}
 						if m.detail != nil {

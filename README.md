@@ -14,6 +14,20 @@ Download the latest release from [GitHub Releases](https://github.com/Shigure-Ru
 
 ### Linux
 
+**Install from source (recommended):**
+
+Requires Git and Go. Clone the repository and run the installer:
+
+```bash
+git clone https://github.com/Shigure-Ruiseki/umajpvpn.git
+cd umajpvpn
+./install.sh
+```
+
+The script builds UmaJPVPN for your machine's architecture, installs it to `~/.local/bin`, and registers the desktop launcher and icon. It also attempts to install OpenVPN and DNS utilities if they are missing (using your distribution's package manager). If `~/.local/bin` is not in your PATH, the installer prints the command to add it.
+
+**Install from a release:**
+
 - **x86-64:** download `umajpvpn-linux-amd64.AppImage`, then run:
 
   ```bash

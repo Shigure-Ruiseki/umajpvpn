@@ -33,5 +33,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	os.Exit(runTUI(Version))
+	os.Exit(runTUI())
 }

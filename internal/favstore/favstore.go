@@ -28,7 +28,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(cfg, "ovpngate")
+	dir := filepath.Join(cfg, "umajpvpn")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}

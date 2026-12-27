@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/kurojs/ovpngate/internal/vpngate"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 func countryFlag(cc string) string {
@@ -71,33 +71,8 @@ func renderList(m Model) string {
 	cw := calcColWidths(m.filtered)
 	hasOffline := len(m.offlineFavorites) > 0
 
-	titleStyle := TitleStyle
-	if m.titleAnim%2 == 1 {
-		titleStyle = TitleStyleGreen
-	}
-	headerParts := []string{
-		titleStyle.Render("ovpngate"),
-	}
-	if m.filterCountry != "" {
-		headerParts = append(headerParts, AccentStyle.Render(countryFlag(m.filterCountry)+" "+m.filterCountry))
-	} else {
-		headerParts = append(headerParts, MutedStyle.Render("all"))
-	}
-	if m.filter == "fast" {
-		headerParts = append(headerParts, AccentStyle.Render("fast"))
-	}
-	if m.filter == "fav" && !hasOffline {
-		headerParts = append(headerParts, AccentStyle.Render("fav"))
-	}
-	if m.filter == "fav" && hasOffline {
-		headerParts = append(headerParts, GreenStyle.Render(fmt.Sprintf("fav (%d offline)", len(m.offlineFavorites))))
-	}
-	headerParts = append(headerParts,
-		MutedStyle.Render(fmt.Sprintf("(%d)", len(m.filtered))),
-	)
 	b.WriteString("\n")
-	b.WriteString(strings.Join(headerParts, " ") + "\n")
-	b.WriteString(MutedStyle.Render("r ref  a all  f fast  v fav  c country  s star  enter  q quit") + "\n")
+	b.WriteString(MutedStyle.Render("r ref  f fast  v fav  s star  enter  q quit") + "\n")
 	b.WriteString(Divider(width-6) + "\n")
 
 	if len(m.filtered) == 0 && !hasOffline {

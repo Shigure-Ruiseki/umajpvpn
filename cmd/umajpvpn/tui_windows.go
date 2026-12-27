@@ -9,9 +9,9 @@ import (
 	"sort"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/kurojs/ovpngate/internal/connect"
-	"github.com/kurojs/ovpngate/internal/favstore"
-	"github.com/kurojs/ovpngate/internal/vpngate"
+	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 const (
@@ -331,7 +331,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 
 	if m.detail != nil {
 		d := m.detail
-		emitStr(scr, 0, 0, "ovpngate  ["+d.CountryShort+"]  "+d.CountryLong, purple, w)
+		emitStr(scr, 0, 0, "umajpvpn  ["+d.CountryShort+"]  "+d.CountryLong, purple, w)
 		emitStr(scr, 0, 1, "host      "+d.HostName, muted, w)
 		emitStr(scr, 0, 2, "ip        "+d.IP, muted, w)
 		emitStr(scr, 0, 3, "ping      "+fmt.Sprintf("%d ms", clampPing(d.Ping)), muted, w)
@@ -377,7 +377,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 		return
 	}
 
-	header := "ovpngate"
+	header := "umajpvpn"
 	if m.filterCountry != "" {
 		header += "  [" + m.filterCountry + "]"
 	} else {
@@ -509,11 +509,11 @@ func runTUI() int {
 
 	scr, err := tcell.NewScreen()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ovpngate:", err)
+		fmt.Fprintln(os.Stderr, "umajpvpn:", err)
 		return 1
 	}
 	if err := scr.Init(); err != nil {
-		fmt.Fprintln(os.Stderr, "ovpngate:", err)
+		fmt.Fprintln(os.Stderr, "umajpvpn:", err)
 		return 1
 	}
 	defer scr.Fini()

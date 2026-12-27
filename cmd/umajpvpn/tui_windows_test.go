@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/kurojs/ovpngate/internal/vpngate"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 func TestTUISampleDeterministic(t *testing.T) {

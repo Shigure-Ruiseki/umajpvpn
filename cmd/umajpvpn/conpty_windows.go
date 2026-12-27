@@ -11,12 +11,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const conptyMarker = "OVPNGATE_CONPTY=1"
+const conptyMarker = "UMAJPVPN_CONPTY=1"
 
 const conptyResizeInterval = 100 * time.Millisecond
 
 func isConPTYChild() bool {
-	return os.Getenv("OVPNGATE_CONPTY") == "1"
+	return os.Getenv("UMAJPVPN_CONPTY") == "1"
 }
 
 func isLegacyConsole() bool {

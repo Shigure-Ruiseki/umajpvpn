@@ -4,14 +4,16 @@ import (
 	"errors"
 	"os/exec"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/kurojs/ovpngate/internal/connect"
-	"github.com/kurojs/ovpngate/internal/favstore"
-	"github.com/kurojs/ovpngate/internal/vpngate"
+	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 type phase int
@@ -30,6 +32,10 @@ type msgServersFetched struct {
 	err     error
 }
 
+type msgOpenVPNStarted struct {
+	err error
+}
+
 type msgConnected struct {
 	ip  string
 	err error
@@ -41,8 +47,6 @@ type msgCancelled struct{}
 
 type msgSudoRefresh struct{}
 
-type msgTitleTick struct{}
-
 type Model struct {
 	phase      phase
 	width      int
@@ -52,12 +56,6 @@ type Model struct {
 	cursor     int
 	listScroll int
 	filter     string
-
-	filterCountry    string
-	filterCountries  []string
-	filterCountryIdx int
-
-	titleAnim int
 
 	connected  vpngate.Server
 	assignedIP string
@@ -87,7 +85,6 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		m.spinner.Tick,
 		fetchServers(),
-		titleTickCmd(),
 		sudoRefreshCmd(),
 	)
 }
@@ -95,12 +92,6 @@ func (m Model) Init() tea.Cmd {
 func sudoRefreshCmd() tea.Cmd {
 	return tea.Tick(4*time.Minute, func(t time.Time) tea.Msg {
 		return msgSudoRefresh{}
-	})
-}
-
-func titleTickCmd() tea.Cmd {
-	return tea.Tick(1800*time.Millisecond, func(t time.Time) tea.Msg {
-		return msgTitleTick{}
 	})
 }
 
@@ -114,10 +105,12 @@ func fetchServers() tea.Cmd {
 func connectToServer(s vpngate.Server) tea.Cmd {
 	return func() tea.Msg {
 		_, err := connect.Connect(s.HostName, s.OvpnConfig)
-		if err != nil {
-			return msgConnected{err: err}
-		}
+		return msgOpenVPNStarted{err: err}
+	}
+}
 
+func waitForTunnel() tea.Cmd {
+	return func() tea.Msg {
 		ip, err := connect.WaitForTunnel()
 		if errors.Is(err, connect.ErrCancelConnect) {
 			return msgCancelled{}
@@ -137,19 +130,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
 	case tea.WindowSizeMsg:
-
-		if msg.Height < 6 {
-			msg.Height = 24
-		} else if msg.Height > 200 {
+		if msg.Height < 6 || msg.Height > 200 {
 			msg.Height = 24
 		}
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
-
-	case msgTitleTick:
-		m.titleAnim = (m.titleAnim + 1) % 4
-		return m, titleTickCmd()
 
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -186,7 +172,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if m.phase == phaseDetail && !m.isConnected() {
 				if len(m.filtered) > 0 && !m.offlineSet[m.filtered[m.cursor].IP] {
 					m.phase = phaseConnecting
-					m.logs = []string{"connecting..."}
+					m.logs = []string{"connecting VPN tunnel..."}
 					return m, connectToServer(m.filtered[m.cursor])
 				}
 			}
@@ -212,30 +198,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(m.spinner.Tick, fetchServers())
 			}
 
-		case "a":
-			if m.phase == phaseList {
-				m.filter = "all"
-				m.filterCountry = ""
-				m.filterCountryIdx = 0
-				m.applyFilter()
-			}
-
 		case "f":
 			if m.phase == phaseList {
 				m.filter = "fast"
 				m.applyFilter()
 			}
 
-		case "c":
-			if m.phase == phaseList {
-				m.cycleCountry()
-			}
-
 		case "v":
 			if m.phase == phaseList {
 				m.filter = "fav"
-				m.filterCountry = ""
-				m.filterCountryIdx = 0
 				m.applyFilter()
 			}
 
@@ -250,12 +221,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.servers = msg.servers
-		m.buildCountryList()
 		m.detectOfflineFavorites()
 		m.applyFilter()
 		m.phase = phaseList
 		m.cursor = 0
 		m.listScroll = 0
+
+	case msgOpenVPNStarted:
+		if m.phase != phaseConnecting {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.phase = phaseDetail
+			m.logs = append(m.logs, "error: "+msg.err.Error())
+			return m, nil
+		}
+		return m, waitForTunnel()
 
 	case msgConnected:
 		if m.phase != phaseConnecting {
@@ -301,41 +282,6 @@ func (m *Model) isConnected() bool {
 	return m.connected.HostName != ""
 }
 
-func (m *Model) availableCountries() []string {
-	seen := make(map[string]struct{})
-	var countries []string
-	for _, s := range m.servers {
-		if _, ok := seen[s.CountryShort]; !ok && s.CountryShort != "" {
-			seen[s.CountryShort] = struct{}{}
-			countries = append(countries, s.CountryShort)
-		}
-	}
-	sort.Strings(countries)
-	return countries
-}
-
-func (m *Model) buildCountryList() {
-	m.filterCountries = m.availableCountries()
-	m.filterCountry = ""
-	m.filterCountryIdx = 0
-}
-
-func (m *Model) cycleCountry() {
-	if len(m.filterCountries) == 0 {
-		return
-	}
-	m.filterCountryIdx = (m.filterCountryIdx + 1) % (len(m.filterCountries) + 1)
-	if m.filterCountryIdx == 0 {
-		m.filterCountry = ""
-	} else {
-		m.filterCountry = m.filterCountries[m.filterCountryIdx-1]
-	}
-	if m.filter == "fav" {
-		m.filter = "all"
-	}
-	m.applyFilter()
-}
-
 func (m *Model) detectOfflineFavorites() {
 	favs := m.favStore.GetAll()
 	m.offlineFavorites = nil
@@ -347,6 +293,9 @@ func (m *Model) detectOfflineFavorites() {
 	}
 
 	for _, f := range favs {
+		if !strings.EqualFold(f.CountryShort, "JP") {
+			continue
+		}
 		if !online[f.IP] {
 			m.offlineFavorites = append(m.offlineFavorites, vpngate.Server{
 				HostName:     f.HostName,
@@ -360,43 +309,32 @@ func (m *Model) detectOfflineFavorites() {
 }
 
 func (m *Model) applyFilter() {
-	m.filtered = make([]vpngate.Server, len(m.servers))
-	copy(m.filtered, m.servers)
-
-	if m.filterCountry != "" {
-		var filtered []vpngate.Server
-		for _, s := range m.filtered {
-			if s.CountryShort == m.filterCountry {
-				filtered = append(filtered, s)
-			}
-		}
-		m.filtered = filtered
+	filtered, err := selector.Filter(m.servers, selector.Options{
+		CountryCode:   "JP",
+		ExcludedCIDRs: selector.DefaultExcludedCIDRs,
+	})
+	if err != nil {
+		m.err = err
+		m.filtered = nil
+		return
 	}
+	m.filtered = filtered
 
 	if m.filter == "fast" {
-		sorted := make([]vpngate.Server, len(m.filtered))
-		copy(sorted, m.filtered)
-		for i := 0; i < len(sorted)-1; i++ {
-			for j := i + 1; j < len(sorted); j++ {
-				if sorted[j].Speed > sorted[i].Speed {
-					sorted[i], sorted[j] = sorted[j], sorted[i]
-				}
-			}
-		}
-		m.filtered = sorted
+		sort.Slice(m.filtered, func(i, j int) bool {
+			return m.filtered[i].Speed > m.filtered[j].Speed
+		})
 	}
-
 	if m.filter == "fav" {
 		var favs []vpngate.Server
-		for _, s := range m.filtered {
-			if m.favStore.IsFavorite(s.IP) {
-				favs = append(favs, s)
+		for _, server := range m.filtered {
+			if m.favStore.IsFavorite(server.IP) {
+				favs = append(favs, server)
 			}
 		}
 		favs = append(favs, m.offlineFavorites...)
 		m.filtered = favs
 	}
-
 	if len(m.filtered) == 0 {
 		m.cursor = 0
 		m.listScroll = 0

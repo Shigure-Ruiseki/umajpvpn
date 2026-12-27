@@ -5,7 +5,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/shigure-ruiseki/umajpvpn/internal/update"
+	updater "github.com/shigure-ruiseki/umajpvpn/internal/update"
 )
 
 func checkUpdateCmd(version string) tea.Cmd {

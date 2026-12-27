@@ -70,15 +70,29 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
+            deb_version="$version"
+            rpm_version="$version"
+            rpm_release="1"
           else
             version="dev-${GITHUB_SHA:0:7}"
+            deb_version="0.0.0~${version}"
+            rpm_version="0.0.0"
+            rpm_release="0.${version//-/.}"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "deb_version=$deb_version"
+            echo "rpm_version=$rpm_version"
+            echo "rpm_release=$rpm_release"
+          } >> "$GITHUB_OUTPUT"
       - name: Cross-compile
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           VERSION: ${{ steps.version.outputs.version }}
+          DEB_VERSION: ${{ steps.version.outputs.deb_version }}
+          RPM_VERSION: ${{ steps.version.outputs.rpm_version }}
+          RPM_RELEASE: ${{ steps.version.outputs.rpm_release }}
         run: |
           set -euo pipefail
           mkdir -p dist/package
@@ -103,7 +117,7 @@ jobs:
             mkdir -p "$debroot/DEBIAN"
             cat > "$debroot/DEBIAN/control" <<EOF
           Package: umajpvpn
-          Version: $VERSION
+          Version: $DEB_VERSION
           Section: net
           Priority: optional
           Architecture: $DEB_ARCH
@@ -112,14 +126,14 @@ jobs:
           Description: Terminal VPN Gate client for Uma Musume JP
            Routes the game API through Japanese VPN Gate relays.
           EOF
-            dpkg-deb --root-owner-group --build "$debroot" "dist/umajpvpn-$VERSION-linux-$GOARCH.deb"
+            dpkg-deb --root-owner-group --build "$debroot" "dist/umajpvpn-$DEB_VERSION-linux-$GOARCH.deb"
             rpmdir="$RUNNER_TEMP/rpmbuild"
             mkdir -p "$rpmdir"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
             cp "dist/package/$binary" "$rpmdir/SOURCES/umajpvpn"
             cp packaging/linux/umajpvpn.desktop packaging/linux/umajpvpn.png "$rpmdir/SOURCES/"
-            sed "s/^Version:.*/Version:        $VERSION/" packaging/fedora/umajpvpn.spec > "$rpmdir/SPECS/umajpvpn.spec"
+            sed -e "s/^Version:.*/Version:        $RPM_VERSION/" -e "s/^Release:.*/Release:         $RPM_RELEASE%{?dist}/" packaging/fedora/umajpvpn.spec > "$rpmdir/SPECS/umajpvpn.spec"
             rpmbuild --define "_topdir $rpmdir" --target "$RPM_ARCH" -bb "$rpmdir/SPECS/umajpvpn.spec"
-            cp "$rpmdir/RPMS/$RPM_ARCH/"*.rpm "dist/umajpvpn-$VERSION-linux-$GOARCH.rpm"
+            cp "$rpmdir/RPMS/$RPM_ARCH/"*.rpm "dist/umajpvpn-$RPM_VERSION-$RPM_RELEASE-linux-$GOARCH.rpm"
           fi
       - name: Generate Windows icon
         if: matrix.goos == 'windows'

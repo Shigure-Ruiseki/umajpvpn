@@ -1,9 +1,0 @@
-Package: umajpvpn
-Version: 1.0.3
-Section: net
-Priority: optional
-Architecture: amd64
-Depends: openvpn, dnsutils
-Maintainer: Shigure-Ruiseki
-Description: Terminal VPN Gate client for Uma Musume JP
- Routes api.games.umamusume.jp through Japanese VPN Gate relays.

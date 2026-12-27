@@ -11,7 +11,11 @@ trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/umajpvpn"
 
 cd "$ROOT_DIR"
-GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "$BIN" ./cmd/umajpvpn/
+if [[ -n "${UMAJ_PVPN_PREBUILT:-}" ]]; then
+  install -m 0755 "$UMAJ_PVPN_PREBUILT" "$BIN"
+else
+  GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "$BIN" ./cmd/umajpvpn/
+fi
 
 case "$( . /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")" in
   debian|ubuntu|linuxmint|pop)

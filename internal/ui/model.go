@@ -277,7 +277,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-	case msgUpdateChecked:\n\t\tif msg.err == nil {\n\t\t\tm.latestRelease = msg.release\n\t\t}\n\n\tcase msgUpdateFinished:\n\t\tif msg.err != nil {\n\t\t\tm.updating = false\n\t\t\tm.updateErr = msg.err\n\t\t\treturn m, nil\n\t\t}\n\t\treturn m, tea.Quit\n\n\tcase msgServersFetched:
+	case msgUpdateChecked:
+		if msg.err == nil {
+			m.latestRelease = msg.release
+		}
+
+	case msgUpdateFinished:
+		if msg.err != nil {
+			m.updating = false
+			m.updateErr = msg.err
+			return m, nil
+		}
+		return m, tea.Quit
+
+	case msgServersFetched:
 		if msg.err != nil {
 			m.phase = phaseError
 			m.err = msg.err

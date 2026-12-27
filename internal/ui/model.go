@@ -25,6 +25,8 @@ const (
 	phaseConnecting
 	phaseConnected
 	phaseError
+	phaseAutoConnecting
+	phaseAutoFailed
 )
 
 type msgServersFetched struct {
@@ -66,6 +68,9 @@ type Model struct {
 	favStore         *favstore.Store
 	offlineFavorites []vpngate.Server
 	offlineSet       map[string]bool
+	autoCandidates   []vpngate.Server
+	autoIndex        int
+	autoLogs         []string
 }
 
 func InitialModel(store *favstore.Store) Model {
@@ -179,6 +184,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "esc":
 			switch m.phase {
+			case phaseAutoConnecting:
+				connect.Cancel()
+				m.phase = phaseList
+				m.autoCandidates = nil
+				m.autoLogs = nil
+			case phaseAutoFailed:
+				m.phase = phaseList
+				m.autoCandidates = nil
+				m.autoLogs = nil
 			case phaseConnecting:
 				connect.Cancel()
 				m.phase = phaseDetail
@@ -210,6 +224,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.applyFilter()
 			}
 
+		case "x":
+			if m.phase == phaseList && !m.isConnected() {
+				m.autoCandidates = autoConnectCandidates(m.servers)
+				if len(m.autoCandidates) == 0 {
+					m.phase = phaseError
+					m.err = errors.New("no eligible Japan VPN Gate servers found")
+					return m, nil
+				}
+				m.autoIndex = 0
+				m.autoLogs = []string{"trying " + m.autoCandidates[0].HostName}
+				m.phase = phaseAutoConnecting
+				return m, connectAutoCandidate(m.autoCandidates[0], 0)
+			}
+			if m.phase == phaseAutoFailed && len(m.autoCandidates) > 0 {
+				m.autoIndex = 0
+				m.autoLogs = []string{"retrying " + m.autoCandidates[0].HostName}
+				m.phase = phaseAutoConnecting
+				return m, connectAutoCandidate(m.autoCandidates[0], 0)
+			}
+
 		case "s":
 			m.toggleFavorite()
 		}
@@ -226,6 +260,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.phase = phaseList
 		m.cursor = 0
 		m.listScroll = 0
+
+	case msgAutoConnectAttempt:
+		if m.phase != phaseAutoConnecting {
+			return m, nil
+		}
+		if errors.Is(msg.err, connect.ErrCancelConnect) {
+			m.phase = phaseList
+			m.autoCandidates = nil
+			m.autoLogs = nil
+			return m, nil
+		}
+		if msg.err == nil {
+			m.connected = msg.server
+			m.assignedIP = msg.ip
+			m.phase = phaseConnected
+			m.logs = []string{"auto-connected to " + msg.server.HostName, "connected with IP: " + msg.ip}
+			m.autoCandidates = nil
+			m.autoLogs = nil
+			return m, nil
+		}
+
+		m.autoLogs = append(m.autoLogs, msg.server.HostName+" ("+pingLabel(msg.server.Ping)+"): "+msg.err.Error())
+		if msg.index+1 < len(m.autoCandidates) {
+			m.autoIndex = msg.index + 1
+			next := m.autoCandidates[m.autoIndex]
+			m.autoLogs = append(m.autoLogs, "trying "+next.HostName)
+			return m, connectAutoCandidate(next, m.autoIndex)
+		}
+		m.phase = phaseAutoFailed
+		return m, nil
 
 	case msgOpenVPNStarted:
 		if m.phase != phaseConnecting {
@@ -261,6 +325,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case msgDisconnect:
 		m.connected = vpngate.Server{}
 		m.assignedIP = ""
+		m.autoCandidates = nil
+		m.autoLogs = nil
 		m.phase = phaseList
 
 	case msgSudoRefresh:
@@ -402,6 +468,9 @@ func (m Model) View() string {
 
 	case phaseDetail, phaseConnecting, phaseConnected:
 		content = "\n" + renderDetail(m)
+
+	case phaseAutoConnecting, phaseAutoFailed:
+		content = "\n" + renderAutoConnect(m)
 	}
 
 	if m.width == 0 && m.height == 0 {

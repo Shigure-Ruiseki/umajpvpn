@@ -5,13 +5,19 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
 func renderDetail(m Model) string {
-	if len(m.filtered) == 0 {
+	if m.phase != phaseConnected && (len(m.filtered) == 0 || m.cursor >= len(m.filtered)) {
 		return ""
 	}
-	s := m.filtered[m.cursor]
+	var s vpngate.Server
+	if m.phase == phaseConnected && m.connected.HostName != "" {
+		s = m.connected
+	} else {
+		s = m.filtered[m.cursor]
+	}
 	var b strings.Builder
 	width := contentWidth(m)
 	isOffline := m.offlineSet[s.IP]

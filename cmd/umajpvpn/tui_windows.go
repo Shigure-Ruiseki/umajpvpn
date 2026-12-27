@@ -424,7 +424,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 			hints = "s star   esc back   q quit"
 		default:
 			status = "ready  press enter to connect"
-			hints = "s star  enter connect  esc back  q quit"
+			hints = "s star  enter connect  u update  esc back  q quit"
 		}
 
 		y := 8
@@ -435,6 +435,13 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 		}
 		emitStr(scr, 0, y, status, statusStyle, w)
 		emitStr(scr, 0, y+1, hints, muted, w)
+		if m.latestRelease != nil {
+			emitStr(scr, 0, h-1, "update available: "+m.latestRelease.TagName+"  press u to install", green, w)
+		} else if m.updating {
+			emitStr(scr, 0, h-1, "downloading and installing update...", yellow, w)
+		} else if m.updateErr != nil {
+			emitStr(scr, 0, h-1, "update failed: "+m.updateErr.Error(), errSt, w)
+		}
 		return
 	}
 
@@ -455,7 +462,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 	}
 	header += fmt.Sprintf("  (%d)", len(m.filtered))
 	emitStr(scr, 0, 0, header, purpleLt, w)
-	emitStr(scr, 0, 1, "x auto  r ref  a all  f fast  v fav  c country  s star  enter  q quit", muted, w)
+	emitStr(scr, 0, 1, "x auto  r ref  a all  f fast  v fav  c country  s star  u update  enter  q quit", muted, w)
 
 	if m.loading {
 		emitStr(scr, 0, tuiHeaderRows, "fetching...", green, w)

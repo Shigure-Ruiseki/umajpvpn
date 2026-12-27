@@ -632,7 +632,7 @@ func startConnect(m *tuiModel, resCh chan connResult) {
 
 type updateCheckResult struct {
 	release *updater.Release
-	err error
+	err     error
 }
 
 type updateInstallResult struct {

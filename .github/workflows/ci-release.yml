@@ -211,7 +211,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist pkgroot/usr/local/bin pkgroot/Applications/UmaJPVPN.app/Contents/{MacOS,Resources}
+          mkdir -p dist pkgroot/usr/local/bin
           for arch in amd64 arm64; do
             GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/umajpvpn-$arch" ./cmd/umajpvpn/
           done
@@ -231,10 +231,10 @@ jobs:
           sips -z 512 512 packaging/linux/umajpvpn.png --out "$iconset/icon_256x256@2x.png" >/dev/null
           sips -z 512 512 packaging/linux/umajpvpn.png --out "$iconset/icon_512x512.png" >/dev/null
           sips -z 1024 1024 packaging/linux/umajpvpn.png --out "$iconset/icon_512x512@2x.png" >/dev/null
-          iconutil -c icns "$iconset" -o pkgroot/Applications/UmaJPVPN.app/Contents/Resources/UmaJPVPN.icns
+          iconutil -c icns "$iconset" -o dist/UmaJPVPN.icns
 
           osacompile -o pkgroot/Applications/UmaJPVPN.app packaging/macos/UmaJPVPN.applescript
-          cp packaging/macos/UmaJPVPN.icns pkgroot/Applications/UmaJPVPN.app/Contents/Resources/UmaJPVPN.icns
+          cp dist/UmaJPVPN.icns pkgroot/Applications/UmaJPVPN.app/Contents/Resources/UmaJPVPN.icns
           plist="pkgroot/Applications/UmaJPVPN.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile UmaJPVPN" "$plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.shigure-ruiseki.umajpvpn" "$plist"

@@ -9,7 +9,7 @@ import (
 	"strconv"
 )
 
-func scheduleWindowsReplace(target, source string) error {
+func scheduleReplace(target, source string) error {
 	script := `param([int]$ParentPid, [string]$Source, [string]$Target)
 try {
   Wait-Process -Id $ParentPid -ErrorAction Stop

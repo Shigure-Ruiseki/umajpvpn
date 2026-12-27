@@ -46,15 +46,6 @@ if ! command -v openvpn >/dev/null 2>&1; then
   fi
 fi
 
-BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
-trap 'rm -f "$BUILD_OUTPUT"' EXIT
-
-BUILD_VERSION="$(git describe --tags --abbrev=0 2>/dev/null || printf 'dev')"
-BUILD_VERSION="${BUILD_VERSION#v}"
-
-log "Building UmaJPVPN v$BUILD_VERSION..."
-GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
-
 # Install through the native package manager so package removal works normally.
 DISTRO_ID=""
 if [[ -r /etc/os-release ]]; then
@@ -84,6 +75,16 @@ case "$DISTRO_ID" in
     die "Unsupported distribution for native package installation: $DISTRO_ID"
     ;;
 esac
+
+BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
+trap 'rm -f "$BUILD_OUTPUT"' EXIT
+
+BUILD_VERSION="$(git describe --tags --abbrev=0 2>/dev/null || printf 'dev')"
+BUILD_VERSION="${BUILD_VERSION#v}"
+
+log "Building UmaJPVPN v$BUILD_VERSION..."
+GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
+
 
 UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" bash "$ROOT_DIR/packaging/linux/build-package.sh"
 log "Installed as a native package. Use your package manager to remove it."

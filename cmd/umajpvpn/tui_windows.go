@@ -15,7 +15,7 @@ import (
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
-	"github.com/shigure-ruiseki/umajpvpn/internal/update"
+	updater "github.com/shigure-ruiseki/umajpvpn/internal/update"
 	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 

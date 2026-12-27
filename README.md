@@ -8,7 +8,7 @@ UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN rela
 - Sorts servers by speed, auto-connects using the lowest reported ping, and saves favorites.
 - Excludes relays whose hostname starts with `public-vpn-`.
 - Routes only `api.games.umamusume.jp` through OpenVPN.
-- Checks GitHub Releases at startup and sends a desktop notification when a newer stable version is available.
+- Checks GitHub Releases at startup and offers one-key in-app updates for newer stable versions.
 
 ## Installation
 
@@ -35,7 +35,7 @@ cd umajpvpn
 
 The source installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`. It also installs OpenVPN and `nslookup` if they are missing; Go and Git are required.
 
-On desktop Linux, update alerts use `notify-send` (provided by `libnotify`). If it is unavailable, the update check remains silent.
+When running as an AppImage, the in-app updater replaces the AppImage file itself. Source-installed binaries are updated in place; the containing directory must be writable by the current user.
 
 ### Windows
 
@@ -73,7 +73,7 @@ Start the application:
 umajpvpn
 ```
 
-At startup, UmaJPVPN checks the latest stable GitHub Release in the background. If a newer version is available, it sends a desktop notification with the release version and download link. This check has a short timeout and does not block startup or connection; network/API failures are silently ignored. Development builds skip the check.
+At startup, UmaJPVPN checks the latest stable GitHub Release in the background. If a newer version is available, the TUI shows an update prompt. Press `u` to download the matching package, verify its SHA-256 checksum, install it, and restart the application. Linux AppImages are replaced in place; macOS uses the native administrator authorization dialog to install the universal PKG; Windows and source-installed Linux binaries are replaced by a helper after the current process exits. Network/API failures do not block startup or connection. Development builds skip the check.
 
 At startup, the application also checks that `api.games.umamusume.jp` resolves to an IPv4 address. Linux also updates the managed entry in `/etc/hosts`; Windows uses system DNS and does not modify the hosts file. After an OpenVPN tunnel is established, the application sends a short HTTPS probe to the game API. HTTP 403/451 responses are treated as an explicit access block, and HTTP 429 is reported as rate-limited; connection or TLS failures are reported as unreachable rather than an IP ban. The tunnel is disconnected if the probe fails. Windows requests administrator permission when connecting.
 
@@ -89,7 +89,7 @@ At startup, the application also checks that `api.games.umamusume.jp` resolves t
 | `x` | Auto-connect using the lowest reported ping (up to five attempts) |
 | `v` | Show favorites only |
 | `s` | Toggle favorite |
-| `d` | Disconnect |
+| `d` | Disconnect |\n| `u` | Download and install an available update, then restart |
 | `q` | Quit |
 
 Select a server, press `Enter` to view its details, then press `Enter` again to connect. Press `x` from the server list to auto-connect: UmaJPVPN orders eligible Japan relays by the ping reported by VPN Gate and tries up to five candidates, moving to the next when tunnel establishment or the Game API connectivity check fails. Unknown/non-positive ping values are tried last. This uses VPN Gate's published ping value; it does not actively ICMP-probe every relay. Press `d` to disconnect.

@@ -12,19 +12,17 @@ UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN rela
 
 ## Installation
 
-### Windows
-
-Run this command in PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
-```
-
-The installer downloads the latest release and adds it to your user PATH. Run the same command again to update an existing installation.
+Prebuilt packages are published on the [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest) page.
 
 ### Linux
 
-Clone the repository and run the installer:
+For x86-64, download `umajpvpn-linux-amd64.AppImage`, then run:
+
+The installer downloads the latest release and adds it to your user PATH. Run the same command again to update an existing installation.
+
+The AppImage contains UmaJPVPN only. OpenVPN and `nslookup` must be installed using your distribution's package manager. AppImage runtime support (FUSE 2 on some distributions) may also be required. The Linux ARM64 release is provided as a `.tar.gz` archive.
+
+To build from source and install dependencies automatically, clone the repository and run:
 
 ```bash
 git clone https://github.com/Shigure-Ruiseki/umajpvpn.git
@@ -32,7 +30,31 @@ cd umajpvpn
 ./install.sh
 ```
 
-The installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`.
+The source installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`. It also installs OpenVPN and `nslookup` if they are missing; Go and Git are required.
+
+On desktop Linux, update alerts use `notify-send` (provided by `libnotify`). If it is unavailable, the update check remains silent.
+
+### Windows
+
+Download and run `umajpvpn-windows-amd64.msi` from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest). The per-user installer adds UmaJPVPN to your user PATH. A portable ZIP and standalone executable are also attached to each release.
+
+OpenVPN must be installed separately and available on PATH.
+
+For script-based installation instead, run this command in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
+```
+
+### macOS
+
+Download `umajpvpn-macos-universal.pkg` from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest), then install it:
+
+```bash
+sudo installer -pkg umajpvpn-macos-universal.pkg -target /
+```
+
+The universal package supports both Intel and Apple Silicon Macs and installs the command to `/usr/local/bin/umajpvpn`. Install OpenVPN separately, for example with Homebrew:
 
 To update a source installation, pull the latest changes and rerun the installer from the repository directory:
 
@@ -83,6 +105,7 @@ internal/
   ui/               Terminal user interface
   updater/          GitHub stable-release version checker
   vpngate/          VPN Gate API client and server data
+packaging/          AppImage and native installer definitions
 install.ps1         Windows installer
 install.sh          Linux installer
 .github/workflows/  Build and test workflow

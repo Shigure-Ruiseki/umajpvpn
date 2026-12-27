@@ -11,6 +11,7 @@ import (
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/ui"
+	"github.com/shigure-ruiseki/umajpvpn/internal/update"
 )
 
 func main() {
@@ -19,6 +20,8 @@ func main() {
 		fmt.Println(Version)
 		return
 	}
+
+	go update.CheckAndNotify(Version)
 
 	if os.Getuid() != 0 {
 		cmd := exec.Command("sudo", "-v")

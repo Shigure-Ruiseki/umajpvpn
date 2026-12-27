@@ -59,7 +59,38 @@ BUILD_VERSION="${BUILD_VERSION#v}"
 log "Building UmaJPVPN v$BUILD_VERSION..."
 GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
 
-install -m 0755 "$BUILD_OUTPUT" "$INSTALL_DIR/umajpvpn"
+# Install through the native package manager so package removal works normally.
+DISTRO_ID=""
+if [[ -r /etc/os-release ]]; then
+  . /etc/os-release
+  DISTRO_ID="${ID:-}"
+fi
+
+case "$DISTRO_ID" in
+  arch|endeavouros|manjaro)
+    command -v makepkg >/dev/null 2>&1 || die "makepkg is required. Install base-devel."
+    (cd "$ROOT_DIR/packaging/arch" && makepkg -si --noconfirm)
+    log "Installed as an Arch package. Remove with: sudo pacman -R umajpvpn"
+    exit 0
+    ;;
+  debian|ubuntu|linuxmint|pop)
+    if ! command -v dpkg-deb >/dev/null 2>&1; then
+      die "dpkg-deb is required. Install it with: sudo apt install dpkg-dev"
+    fi
+    ;;
+  fedora|rhel|centos|rocky|almalinux)
+    if ! command -v rpmbuild >/dev/null 2>&1; then
+      die "rpmbuild is required. Install it with: sudo dnf install rpm-build"
+    fi
+    ;;
+  *)
+    die "Unsupported distribution for native package installation: $DISTRO_ID"
+    ;;
+esac
+
+UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" "$ROOT_DIR/packaging/linux/build-package.sh"
+log "Installed as a native package. Use your package manager to remove it."
+exit 0
 
 case ":${PATH:-}:" in
   *":$INSTALL_DIR:"*)

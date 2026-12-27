@@ -119,6 +119,8 @@ jobs:
           cp README.md dist/package/
           if [ "$GOOS" = "linux" ]; then
             cp install.sh dist/package/
+            mkdir -p dist/package/packaging/linux
+            cp packaging/linux/umajpvpn.png packaging/linux/umajpvpn.desktop dist/package/packaging/linux/
           fi
           tar -czf "dist/umajpvpn-$VERSION-$GOOS-$GOARCH.tar.gz" -C dist/package .
       - name: Package Windows binary
@@ -164,6 +166,11 @@ jobs:
           $env:GOARCH = "amd64"
           $env:CGO_ENABLED = "0"
           go build -trimpath -ldflags="-s -w -X main.Version=$env:PRODUCT_VERSION" -o dist/package/umajpvpn.exe ./cmd/umajpvpn/
+      - name: Generate Windows icon
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check Pillow
+          python packaging/generate_icons.py --source packaging/linux/umajpvpn.png --ico dist/package/umajpvpn.ico
       - name: Install WiX Toolset
         shell: pwsh
         run: |

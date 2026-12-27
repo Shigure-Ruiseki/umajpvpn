@@ -19,5 +19,6 @@ package() {
   cd "${srcdir}/umajpvpn"
   install -Dm755 umajpvpn "${pkgdir}/usr/bin/umajpvpn"
   install -Dm644 packaging/linux/umajpvpn.desktop "${pkgdir}/usr/share/applications/umajpvpn.desktop"
+  sed -i 's|^Exec=AppRun$|Exec=/usr/bin/umajpvpn|' "${pkgdir}/usr/share/applications/umajpvpn.desktop"
   install -Dm644 packaging/linux/umajpvpn.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
 }

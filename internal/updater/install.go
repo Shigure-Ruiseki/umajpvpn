@@ -2,6 +2,7 @@ package updater
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -138,7 +139,7 @@ func checksumFor(contents, filename string) (string, error) {
 }
 
 func extractBinary(data []byte) ([]byte, error) {
-	gz, err := gzip.NewReader(strings.NewReader(string(data)))
+	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("open release archive: %w", err)
 	}

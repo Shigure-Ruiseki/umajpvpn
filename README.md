@@ -1,98 +1,68 @@
 # UmaJPVPN
 
-UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN relays. It routes **Uma Musume's JP game API** through the VPN; other network traffic continues to use your normal connection.
+A terminal VPN Gate client for playing **Uma Musume JP** through Japanese VPN relays.
 
 ## Features
 
-- Lists Japan-only VPN Gate servers.
-- Sorts servers by speed, auto-connects using the lowest reported ping, and saves favorites.
-- Excludes relays whose hostname starts with `public-vpn-`.
-- Routes only `api.games.umamusume.jp` through OpenVPN.
-- Checks GitHub Releases at startup and offers one-key in-app updates for newer stable versions.
+- **API split tunneling:** only `api.games.umamusume.jp` goes through the VPN; other traffic uses your normal connection.
+- **Japan VPN Gate list:** browse Japanese relays, sort by speed, auto-connect, and save favorites.
+- **In-app update:** press `u` when an update is available to download, verify, install, and restart.
 
 ## Installation
 
-Prebuilt packages are published on the [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest) page.
+Download the latest release from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest).
 
 ### Linux
 
-For x86-64, download `umajpvpn-linux-amd64.AppImage`, then run:
+- **x86-64:** download `umajpvpn-linux-amd64.AppImage`, then run:
 
-```bash
-chmod +x umajpvpn-linux-amd64.AppImage
-./umajpvpn-linux-amd64.AppImage
-```
+  ```bash
+  chmod +x umajpvpn-linux-amd64.AppImage
+  ./umajpvpn-linux-amd64.AppImage
+  ```
 
-The AppImage contains UmaJPVPN only. OpenVPN and `nslookup` must be installed using your distribution's package manager. AppImage runtime support (FUSE 2 on some distributions) may also be required. The Linux ARM64 release is provided as a `.tar.gz` archive.
-
-To build from source and install dependencies automatically, clone the repository and run:
-
-```bash
-git clone https://github.com/Shigure-Ruiseki/umajpvpn.git
-cd umajpvpn
-./install.sh
-```
-
-The source installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`. It also installs OpenVPN and `nslookup` if they are missing; Go and Git are required.
-
-When running as an AppImage, the in-app updater replaces the AppImage file itself. Source-installed binaries are updated in place; the containing directory must be writable by the current user.
+- **ARM64:** download and extract the `linux-arm64.tar.gz` archive, then run the `umajpvpn` binary.
 
 ### Windows
 
-Download and run `umajpvpn-windows-amd64.msi` from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest). The per-user installer adds UmaJPVPN to your user PATH. A portable ZIP and standalone executable are also attached to each release.
-
-OpenVPN must be installed separately and available on PATH.
-
-For script-based installation instead, run this command in PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
-```
+Download and run `umajpvpn-windows-amd64.msi`. OpenVPN must be installed separately and available on PATH.
 
 ### macOS
 
-Download `umajpvpn-macos-universal.pkg` from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest), then install it:
+Download and install `umajpvpn-macos-universal.pkg`:
 
 ```bash
 sudo installer -pkg umajpvpn-macos-universal.pkg -target /
 ```
 
-The universal package supports both Intel and Apple Silicon Macs and installs the command to `/usr/local/bin/umajpvpn`. Install OpenVPN separately, for example with Homebrew:
+Install OpenVPN separately, for example with Homebrew:
 
 ```bash
 brew install openvpn
 ```
 
-The macOS package is currently unsigned and not notarized.
-
 ## Usage
 
-Start the application:
+Run:
 
 ```bash
 umajpvpn
 ```
 
-At startup, UmaJPVPN checks the latest stable GitHub Release in the background. If a newer version is available, the TUI shows an update prompt. Press `u` to download the matching package, verify its SHA-256 checksum, install it, and restart the application. Linux AppImages are replaced in place; macOS uses the native administrator authorization dialog to install the universal PKG; Windows and source-installed Linux binaries are replaced by a helper after the current process exits. Network/API failures do not block startup or connection. Development builds skip the check.
-
-At startup, the application also checks that `api.games.umamusume.jp` resolves to an IPv4 address. Linux also updates the managed entry in `/etc/hosts`; Windows uses system DNS and does not modify the hosts file. After an OpenVPN tunnel is established, the application sends a short HTTPS probe to the game API. HTTP 403/451 responses are treated as an explicit access block, and HTTP 429 is reported as rate-limited; connection or TLS failures are reported as unreachable rather than an IP ban. The tunnel is disconnected if the probe fails. Windows requests administrator permission when connecting.
-
-### Keyboard controls
-
 | Key | Action |
 | --- | --- |
-| `↑` / `k`, `↓` / `j` | Select a server |
-| `Enter` | Open server details / Connect |
-| `Esc` | Go back / Cancel connection |
+| `↑` / `k`, `↓` / `j` | Select server |
+| `Enter` | View details / Connect |
 | `r` | Refresh server list |
 | `f` | Sort by speed |
-| `x` | Auto-connect using the lowest reported ping (up to five attempts) |
-| `v` | Show favorites only |
+| `x` | Auto-connect |
+| `v` | Show favorites |
 | `s` | Toggle favorite |
-| `d` | Disconnect |\n| `u` | Download and install an available update, then restart |
+| `d` | Disconnect |
+| `u` | Install available update |
 | `q` | Quit |
 
-Select a server, press `Enter` to view its details, then press `Enter` again to connect. Press `x` from the server list to auto-connect: UmaJPVPN orders eligible Japan relays by the ping reported by VPN Gate and tries up to five candidates, moving to the next when tunnel establishment or the Game API connectivity check fails. Unknown/non-positive ping values are tried last. This uses VPN Gate's published ping value; it does not actively ICMP-probe every relay. Press `d` to disconnect.
+Select a server and press `Enter` twice to connect. Press `x` to auto-connect.
 
 ## Project structure
 
@@ -114,7 +84,7 @@ install.sh          Linux installer
 ## Requirements
 
 - OpenVPN
-- Linux: `nslookup` and sudo access when system packages are missing
+- Linux: `nslookup` and permission to configure system networking
 - Windows: permission to approve the UAC prompt when connecting
 
 ## License

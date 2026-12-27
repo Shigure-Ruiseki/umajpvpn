@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=UmaJPVPN
+Comment=VPN Gate client for Uma Musume JP
+Exec=umajpvpn
+Icon=umajpvpn
+Terminal=true
+Categories=Network;

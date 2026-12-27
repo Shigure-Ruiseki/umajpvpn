@@ -20,7 +20,6 @@ func main() {
 		return
 	}
 
-
 	if os.Getuid() != 0 {
 		cmd := exec.Command("sudo", "-v")
 		cmd.Stdin = os.Stdin

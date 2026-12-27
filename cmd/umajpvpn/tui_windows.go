@@ -564,6 +564,13 @@ func startAutoConnect(m *tuiModel, resCh chan connResult) {
 					return
 				}
 				if waitErr == nil {
+					select {
+					case <-cancelCh:
+						_ = connect.Disconnect()
+						resCh <- connResult{auto: true, cancelled: true}
+						return
+					default:
+					}
 					resCh <- connResult{auto: true, server: &current, ip: ip}
 					return
 				}
@@ -665,7 +672,15 @@ func runTUI() int {
 			case *tcell.EventKey:
 				switch e.Key() {
 				case tcell.KeyCtrlC, tcell.KeyEscape:
-					if m.detail != nil {
+					if m.autoConnecting {
+						if m.autoCancel != nil {
+							close(m.autoCancel)
+							m.autoCancel = nil
+						}
+						connect.Cancel()
+						m.status = "cancelling auto-connect..."
+						draw()
+					} else if m.detail != nil {
 						if m.connecting {
 							connect.Cancel()
 							m.connecting = false
@@ -724,6 +739,14 @@ func runTUI() int {
 				default:
 					switch r := e.Rune(); r {
 					case 'q', 'Q':
+						if m.autoConnecting {
+							if m.autoCancel != nil {
+								close(m.autoCancel)
+								m.autoCancel = nil
+							}
+							connect.Cancel()
+							return 0
+						}
 						if m.detail != nil {
 							if m.connecting {
 								connect.Cancel()
@@ -736,6 +759,11 @@ func runTUI() int {
 						} else {
 							connect.Disconnect()
 							return 0
+						}
+					case 'x', 'X':
+						if m.detail == nil && !m.autoConnecting && m.connected == nil {
+							startAutoConnect(m, resCh)
+							draw()
 						}
 					case 'a', 'A':
 						if m.detail == nil {

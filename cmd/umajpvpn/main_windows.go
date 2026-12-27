@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/update"
 )
 
 func main() {
@@ -27,6 +28,8 @@ func main() {
 		consoleDump()
 		return
 	}
+
+	go update.CheckAndNotify(Version)
 
 	if err := connect.PrepareGameAPIHosts(); err != nil {
 		fmt.Fprintf(os.Stderr, "error: cannot resolve %s: %v\n", connect.GameAPIHostname, err)

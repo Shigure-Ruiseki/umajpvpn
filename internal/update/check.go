@@ -22,7 +22,7 @@ type release struct {
 func CheckAndNotify(currentVersion string) {
 	current := versionParts(currentVersion)
 	if current == nil {
-		return // Development builds do not have a comparable release version.
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -62,17 +62,17 @@ func versionParts(value string) []int {
 	if value == "" || strings.Contains(strings.ToLower(value), "dev") {
 		return nil
 	}
-	parts := strings.SplitN(value, "-", 2)[0]
-	fields := strings.Split(parts, ".")
-	if len(fields) < 2 || len(fields) > 3 {
+	fields := strings.SplitN(value, "-", 2)[0]
+	parts := strings.Split(fields, ".")
+	if len(parts) < 2 || len(parts) > 3 {
 		return nil
 	}
-	for len(fields) < 3 {
-		fields = append(fields, "0")
+	for len(parts) < 3 {
+		parts = append(parts, "0")
 	}
 	result := make([]int, 3)
-	for i, field := range fields {
-		n, err := strconv.Atoi(field)
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 {
 			return nil
 		}
@@ -103,18 +103,17 @@ func notify(version, message string) {
 		script := fmt.Sprintf("display notification %q with title %q", message, "UmaJPVPN update available")
 		_ = exec.Command("osascript", "-e", script).Start()
 	case "windows":
-		script := "$ErrorActionPreference='Stop';" +
-			"[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] > $null;" +
-			"[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime] > $null;" +
-			"$xml=New-Object Windows.Data.Xml.Dom.XmlDocument;" +
-			"$xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>UmaJPVPN update available</text><text>" + xmlEscape(version) + " is ready to install. Open GitHub Releases to download it.</text></binding></visual></toast>');" +
-			"$toast=[Windows.UI.Notifications.ToastNotification]::new($xml);" +
-			"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('UmaJPVPN').Show($toast)"
-		_ = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Start()
+		escapedVersion := strings.ReplaceAll(version, "'", "''")
+		script := "Add-Type -AssemblyName System.Windows.Forms;" +
+			"Add-Type -AssemblyName System.Drawing;" +
+			"$n=New-Object System.Windows.Forms.NotifyIcon;" +
+			"$n.Icon=[System.Drawing.SystemIcons]::Information;" +
+			"$n.Visible=$true;" +
+			"$n.BalloonTipTitle='UmaJPVPN update available';" +
+			"$n.BalloonTipText='Version " + escapedVersion + " is ready. Open GitHub Releases to download it.';" +
+			"$n.ShowBalloonTip(10000);" +
+			"Start-Sleep -Seconds 10;" +
+			"$n.Dispose()"
+		_ = exec.Command("powershell.exe", "-STA", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", script).Start()
 	}
-}
-
-func xmlEscape(value string) string {
-	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&apos;")
-	return replacer.Replace(value)
 }

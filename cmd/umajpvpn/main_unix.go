@@ -48,7 +48,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := tea.NewProgram(ui.InitialModel(store), tea.WithAltScreen())
+	p := tea.NewProgram(ui.InitialModel(store, Version), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Println("error:", err)
 		os.Exit(1)

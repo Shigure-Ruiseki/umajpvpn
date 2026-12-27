@@ -12,6 +12,9 @@ func renderDetail(m Model) string {
 		return ""
 	}
 	s := m.filtered[m.cursor]
+	if m.phase == phaseConnected && m.connected.HostName != "" {
+		s = m.connected
+	}
 	var b strings.Builder
 	width := contentWidth(m)
 	isOffline := m.offlineSet[s.IP]

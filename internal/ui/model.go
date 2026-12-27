@@ -13,6 +13,7 @@ import (
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
+	"github.com/shigure-ruiseki/umajpvpn/internal/updater"
 	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
@@ -49,7 +50,7 @@ type msgCancelled struct{}
 
 type msgSudoRefresh struct{}
 
-type Model struct {
+type msgUpdateChecked struct {\n\trelease *updater.Release\n\terr error\n}\n\ntype msgUpdateFinished struct {\n\terr error\n}\n\ntype Model struct {
 	phase      phase
 	width      int
 	height     int
@@ -73,7 +74,7 @@ type Model struct {
 	autoLogs         []string
 }
 
-func InitialModel(store *favstore.Store) Model {
+func InitialModel(store *favstore.Store, versions ...string) Model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
 
@@ -248,7 +249,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleFavorite()
 		}
 
-	case msgServersFetched:
+	case msgUpdateChecked:\n\t\tif msg.err == nil {\n\t\t\tm.latestRelease = msg.release\n\t\t}\n\n\tcase msgUpdateFinished:\n\t\tif msg.err != nil {\n\t\t\tm.updating = false\n\t\t\tm.updateErr = msg.err\n\t\t\treturn m, nil\n\t\t}\n\t\treturn m, tea.Quit\n\n\tcase msgServersFetched:
 		if msg.err != nil {
 			m.phase = phaseError
 			m.err = msg.err

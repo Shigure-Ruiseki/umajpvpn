@@ -1,0 +1,23 @@
+pkgname=umajpvpn
+pkgver=1.0.3
+pkgrel=1
+pkgdesc="Terminal VPN Gate client for Uma Musume JP"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Shigure-Ruiseki/umajpvpn"
+license=('MIT')
+depends=('openvpn' 'bind-tools')
+makedepends=('go' 'git')
+source=("git+${url}.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/umajpvpn"
+  GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=${pkgver}" -o umajpvpn ./cmd/umajpvpn/
+}
+
+package() {
+  cd "${srcdir}/umajpvpn"
+  install -Dm755 umajpvpn "${pkgdir}/usr/bin/umajpvpn"
+  install -Dm644 packaging/linux/umajpvpn.desktop "${pkgdir}/usr/share/applications/umajpvpn.desktop"
+  install -Dm644 packaging/linux/umajpvpn.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
+}

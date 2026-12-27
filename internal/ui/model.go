@@ -52,7 +52,7 @@ type msgSudoRefresh struct{}
 
 type msgUpdateChecked struct {
 	release *updater.Release
-	err error
+	err     error
 }
 
 type msgUpdateFinished struct {

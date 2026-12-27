@@ -122,14 +122,8 @@ func DownloadAndInstall(ctx context.Context, release Release) error {
 		return fmt.Errorf("close update asset: %w", err)
 	}
 
-	var scheduleErr error
-	if runtime.GOOS == "windows" {
-		scheduleErr = scheduleWindowsReplace(target, tmpName)
-	} else {
-		scheduleErr = scheduleUnixReplace(target, tmpName)
-	}
-	if scheduleErr != nil {
-		return scheduleErr
+	if err := scheduleReplace(target, tmpName); err != nil {
+		return err
 	}
 	cleanupTemp = false
 	return nil

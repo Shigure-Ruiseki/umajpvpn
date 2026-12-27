@@ -11,6 +11,7 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of UmaJPVPN is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="UmaJPVPN.exe" SourceFile="$(var.SourceDir)\umajpvpn.ico" />
+    <Property Id="ARPPRODUCTICON" Value="UmaJPVPN.exe" />
 
     <Feature Id="Main" Title="UmaJPVPN" Level="1">
       <ComponentRef Id="UmaJPVPNExecutable" />

@@ -236,9 +236,9 @@ jobs:
           osacompile -o pkgroot/Applications/UmaJPVPN.app packaging/macos/UmaJPVPN.applescript
           cp dist/UmaJPVPN.icns pkgroot/Applications/UmaJPVPN.app/Contents/Resources/UmaJPVPN.icns
           plist="pkgroot/Applications/UmaJPVPN.app/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile UmaJPVPN" "$plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.shigure-ruiseki.umajpvpn" "$plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile UmaJPVPN" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string UmaJPVPN" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.shigure-ruiseki.umajpvpn" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.shigure-ruiseki.umajpvpn" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$plist"
           pkgbuild --root pkgroot --identifier com.shigure-ruiseki.umajpvpn --version "$VERSION" --install-location / --ownership recommended dist/umajpvpn-macos-universal.pkg
       - uses: actions/upload-artifact@v4
         with:

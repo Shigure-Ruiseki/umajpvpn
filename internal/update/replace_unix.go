@@ -9,7 +9,7 @@ import (
 	"strconv"
 )
 
-func scheduleUnixReplace(target, source string) error {
+func scheduleReplace(target, source string) error {
 	const script = `while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
 mv -f "$2" "$3" || exit 1
 "$3" >/dev/null 2>&1 </dev/null &

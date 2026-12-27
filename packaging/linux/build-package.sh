@@ -24,6 +24,7 @@ case "$( . /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")" in
     PKG="$TMP/pkg"
     install -Dm755 "$BIN" "$PKG/usr/bin/umajpvpn"
     install -Dm644 "$ROOT_DIR/packaging/linux/umajpvpn.desktop" "$TMP/umajpvpn.desktop"
+    mkdir -p "$PKG/usr/share/applications"
     sed 's|^Exec=AppRun$|Exec=/usr/bin/umajpvpn|' "$TMP/umajpvpn.desktop" > "$PKG/usr/share/applications/umajpvpn.desktop"
     install -Dm644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$PKG/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
     mkdir -p "$PKG/DEBIAN"

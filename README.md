@@ -31,7 +31,9 @@ cd umajpvpn
 ./install.sh
 ```
 
-The script builds the application and installs OpenVPN and `nslookup` if they are missing. It requires Go, Git, and sudo access.
+The installer builds and installs `umajpvpn` to `~/.local/bin` by default. When run from Fish, it adds that directory to Fish's universal PATH automatically. For other shells, add `~/.local/bin` to your PATH if it is not already there. You can choose another installation directory with `INSTALL_DIR=/path/to/bin ./install.sh`.
+
+The script also installs OpenVPN and `nslookup` if they are missing. Go and Git are required; sudo access is only needed when installing missing system packages.
 
 ## Usage
 
@@ -77,7 +79,7 @@ install.sh          Linux installer
 ## Requirements
 
 - OpenVPN
-- Linux: `nslookup` and sudo access
+- Linux: `nslookup` and sudo access when system packages are missing
 - Windows: permission to approve the UAC prompt when connecting
 
 ## License

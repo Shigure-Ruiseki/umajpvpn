@@ -10,6 +10,10 @@ cd "$ROOT_DIR"
 command -v go >/dev/null 2>&1 || die "Go is required. Install Go from https://go.dev/dl/."
 command -v git >/dev/null 2>&1 || die "Git is required."
 
+INSTALL_DIR="${INSTALL_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}"
+[[ -n "$INSTALL_DIR" ]] || die "Installation directory cannot be empty."
+mkdir -p "$INSTALL_DIR"
+
 if ! command -v nslookup >/dev/null 2>&1; then
   log "nslookup not found; attempting to install DNS utilities."
   if command -v apt-get >/dev/null 2>&1; then
@@ -46,9 +50,33 @@ if ! command -v openvpn >/dev/null 2>&1; then
   fi
 fi
 
+BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
+trap 'rm -f "$BUILD_OUTPUT"' EXIT
+
 log "Building UmaJPVPN..."
-GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w" -o ./umajpvpn ./cmd/umajpvpn/
+GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
+
+install -m 0755 "$BUILD_OUTPUT" "$INSTALL_DIR/umajpvpn"
+
+case ":${PATH:-}:" in
+  *":$INSTALL_DIR:"*)
+    log "$INSTALL_DIR is already in PATH."
+    ;;
+  *)
+    if [[ "${SHELL##*/}" == "fish" ]] && command -v fish >/dev/null 2>&1; then
+      if fish -c 'fish_add_path -U -- "$argv[1]"' "$INSTALL_DIR"; then
+        log "Added $INSTALL_DIR to Fish's universal PATH."
+      else
+        log "Could not update Fish PATH automatically."
+        printf 'Run: fish_add_path -U %q\n' "$INSTALL_DIR"
+      fi
+    else
+      log "$INSTALL_DIR is not currently in PATH."
+      printf 'Add this to your shell configuration:\n  export PATH="%s:$PATH"\n' "$INSTALL_DIR"
+    fi
+    ;;
+esac
 
 log "Installation complete."
-printf 'Binary: %s/umajpvpn\n' "$ROOT_DIR"
-printf 'Run:    ./umajpvpn\n'
+printf 'Binary: %s/umajpvpn\n' "$INSTALL_DIR"
+printf 'Run:    umajpvpn\n'

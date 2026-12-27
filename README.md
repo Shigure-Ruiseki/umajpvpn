@@ -43,23 +43,25 @@ makepkg -si
 
 The PKGBUILD builds from the corresponding Git tag and declares `openvpn` and `bind-tools` as dependencies.
 
-**Install from a release:**
+**Install a native release package:**
 
-- **x86-64:** download `umajpvpn-linux-amd64.AppImage`, then run:
+Download the matching package from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases/latest):
 
-  ```bash
-  chmod +x umajpvpn-linux-amd64.AppImage
-  ./umajpvpn-linux-amd64.AppImage
-  ```
-
-- **ARM64:** download and extract the `linux-arm64.tar.gz` archive, then install the binary and desktop launcher:
+- Debian / Ubuntu: `umajpvpn-<version>-linux-amd64.deb` or `umajpvpn-<version>-linux-arm64.deb`
 
   ```bash
-  chmod +x packaging/linux/install-binary.sh
-  ./packaging/linux/install-binary.sh
+  sudo apt install ./umajpvpn-<version>-linux-amd64.deb
   ```
 
-  Run `umajpvpn` from a terminal or launch it from your desktop app menu.
+- Fedora: `umajpvpn-<version>-linux-amd64.rpm` or `umajpvpn-<version>-linux-arm64.rpm`
+
+  ```bash
+  sudo dnf install ./umajpvpn-<version>-linux-amd64.rpm
+  ```
+
+These packages register UmaJPVPN with the system package manager, so use the removal commands in the table above.
+
+**Portable option:** the AppImage can run without installation, but it is not registered with the system package manager and must be removed by deleting the AppImage file.
 
 ### Windows
 

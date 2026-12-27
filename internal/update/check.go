@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,47 +12,48 @@ import (
 
 const latestReleaseURL = "https://api.github.com/repos/Shigure-Ruiseki/umajpvpn/releases/latest"
 
-type release struct {
+type Release struct {
 	TagName string `json:"tag_name"`
 	HTMLURL string `json:"html_url"`
 }
 
-func CheckAndNotify(currentVersion string) {
+func CheckLatest(ctx context.Context, currentVersion string) (*Release, error) {
 	current := versionParts(currentVersion)
 	if current == nil {
-		return
+		return nil, nil
 	}
+	return checkLatest(ctx, &http.Client{Timeout: 6 * time.Second}, latestReleaseURL, current)
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestReleaseURL, nil)
+func checkLatest(ctx context.Context, client *http.Client, endpoint string, current []int) (*Release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "UmaJPVPN-update-check")
 
-	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return
+		return nil, fmt.Errorf("GitHub release API returned %s", resp.Status)
 	}
 
-	var latest release
+	var latest Release
 	if err := json.NewDecoder(resp.Body).Decode(&latest); err != nil {
-		return
+		return nil, fmt.Errorf("decode latest release: %w", err)
 	}
 	available := versionParts(latest.TagName)
 	if available == nil || compare(available, current) <= 0 {
-		return
+		return nil, nil
 	}
-
-	message := fmt.Sprintf("UmaJPVPN %s is available (installed: %s). Download: %s", latest.TagName, currentVersion, latest.HTMLURL)
-	notify(latest.TagName, message)
+	if latest.HTMLURL == "" {
+		return nil, fmt.Errorf("latest release is missing its release URL")
+	}
+	return &latest, nil
 }
 
 func versionParts(value string) []int {
@@ -91,29 +90,4 @@ func compare(a, b []int) int {
 		}
 	}
 	return 0
-}
-
-func notify(version, message string) {
-	switch runtime.GOOS {
-	case "linux":
-		if _, err := exec.LookPath("notify-send"); err == nil {
-			_ = exec.Command("notify-send", "--app-name=UmaJPVPN", "Update available: "+version, message).Start()
-		}
-	case "darwin":
-		script := fmt.Sprintf("display notification %q with title %q", message, "UmaJPVPN update available")
-		_ = exec.Command("osascript", "-e", script).Start()
-	case "windows":
-		escapedVersion := strings.ReplaceAll(version, "'", "''")
-		script := "Add-Type -AssemblyName System.Windows.Forms;" +
-			"Add-Type -AssemblyName System.Drawing;" +
-			"$n=New-Object System.Windows.Forms.NotifyIcon;" +
-			"$n.Icon=[System.Drawing.SystemIcons]::Information;" +
-			"$n.Visible=$true;" +
-			"$n.BalloonTipTitle='UmaJPVPN update available';" +
-			"$n.BalloonTipText='Version " + escapedVersion + " is ready. Open GitHub Releases to download it.';" +
-			"$n.ShowBalloonTip(10000);" +
-			"Start-Sleep -Seconds 10;" +
-			"$n.Dispose()"
-		_ = exec.Command("powershell.exe", "-STA", "-NoProfile", "-WindowStyle", "Hidden", "-NonInteractive", "-Command", script).Start()
-	}
 }

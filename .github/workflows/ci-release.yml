@@ -70,15 +70,29 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
+            deb_version="$version"
+            rpm_version="$version"
+            rpm_release="1"
           else
             version="dev-${GITHUB_SHA:0:7}"
+            deb_version="0.0.0~${version}"
+            rpm_version="0.0.0"
+            rpm_release="0.${version//-/.}"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "deb_version=$deb_version"
+            echo "rpm_version=$rpm_version"
+            echo "rpm_release=$rpm_release"
+          } >> "$GITHUB_OUTPUT"
       - name: Cross-compile
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           VERSION: ${{ steps.version.outputs.version }}
+          DEB_VERSION: ${{ steps.version.outputs.deb_version }}
+          RPM_VERSION: ${{ steps.version.outputs.rpm_version }}
+          RPM_RELEASE: ${{ steps.version.outputs.rpm_release }}
         run: |
           set -euo pipefail
           mkdir -p dist/package
@@ -87,18 +101,58 @@ jobs:
             binary="umajpvpn.exe"
           fi
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/package/$binary" ./cmd/umajpvpn/
+          if [ "$GOOS" = "linux" ]; then
+            case "$GOARCH" in
+              amd64) DEB_ARCH=amd64; RPM_ARCH=x86_64 ;;
+              arm64) DEB_ARCH=arm64; RPM_ARCH=aarch64 ;;
+            esac
+            sudo apt-get update
+            sudo apt-get install -y rpm
+            debroot="$RUNNER_TEMP/debroot"
+            install -Dm0755 "dist/package/$binary" "$debroot/usr/bin/umajpvpn"
+            install -Dm0644 packaging/linux/umajpvpn.desktop "$RUNNER_TEMP/umajpvpn.desktop"
+            mkdir -p "$debroot/usr/share/applications"
+            sed 's|^Exec=AppRun$|Exec=/usr/bin/umajpvpn|' "$RUNNER_TEMP/umajpvpn.desktop" > "$debroot/usr/share/applications/umajpvpn.desktop"
+            install -Dm0644 packaging/linux/umajpvpn.png "$debroot/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
+            mkdir -p "$debroot/DEBIAN"
+            cat > "$debroot/DEBIAN/control" <<EOF
+          Package: umajpvpn
+          Version: $DEB_VERSION
+          Section: net
+          Priority: optional
+          Architecture: $DEB_ARCH
+          Depends: openvpn, dnsutils
+          Maintainer: Shigure-Ruiseki
+          Description: Terminal VPN Gate client for Uma Musume JP
+           Routes the game API through Japanese VPN Gate relays.
+          EOF
+            dpkg-deb --root-owner-group --build "$debroot" "dist/umajpvpn-$DEB_VERSION-linux-$GOARCH.deb"
+            rpmdir="$RUNNER_TEMP/rpmbuild"
+            mkdir -p "$rpmdir"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            cp "dist/package/$binary" "$rpmdir/SOURCES/umajpvpn"
+            cp packaging/linux/umajpvpn.desktop packaging/linux/umajpvpn.png "$rpmdir/SOURCES/"
+            sed -e "s/^Version:.*/Version:        $RPM_VERSION/" -e "s/^Release:.*/Release:         $RPM_RELEASE%{?dist}/" packaging/fedora/umajpvpn.spec > "$rpmdir/SPECS/umajpvpn.spec"
+            rpmbuild --define "_topdir $rpmdir" --target "$RPM_ARCH" -bb "$rpmdir/SPECS/umajpvpn.spec"
+            cp "$rpmdir/RPMS/$RPM_ARCH/"*.rpm "dist/umajpvpn-$RPM_VERSION-$RPM_RELEASE-linux-$GOARCH.rpm"
+          fi
+      - name: Generate Windows icon
+        if: matrix.goos == 'windows'
+        run: |
+          python -m pip install --disable-pip-version-check Pillow
+          python packaging/generate_icons.py --source packaging/linux/umajpvpn.png --ico dist/package/umajpvpn.ico
+          cp dist/package/umajpvpn.ico dist/umajpvpn-windows-amd64.ico
       - name: Package Linux AppImage
         if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
         run: |
           set -euo pipefail
           appdir="dist/UmaJPVPN.AppDir"
-          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/scalable/apps"
+          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
           install -m 0755 dist/package/umajpvpn "$appdir/usr/bin/umajpvpn"
           install -m 0755 packaging/linux/AppRun "$appdir/AppRun"
           install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/umajpvpn.desktop"
-          install -m 0644 packaging/linux/umajpvpn.svg "$appdir/umajpvpn.svg"
+          install -m 0644 packaging/linux/umajpvpn.png "$appdir/umajpvpn.png"
           install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/usr/share/applications/umajpvpn.desktop"
-          install -m 0644 packaging/linux/umajpvpn.svg "$appdir/usr/share/icons/hicolor/scalable/apps/umajpvpn.svg"
+          install -m 0644 packaging/linux/umajpvpn.png "$appdir/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
           curl -fsSL https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -o dist/appimagetool
           chmod +x dist/appimagetool
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 dist/appimagetool --no-appstream "$appdir" dist/umajpvpn-linux-amd64.AppImage
@@ -112,7 +166,8 @@ jobs:
           set -euo pipefail
           cp README.md dist/package/
           if [ "$GOOS" = "linux" ]; then
-            cp install.sh dist/package/
+            mkdir -p dist/package/packaging/linux
+            cp packaging/linux/umajpvpn.png packaging/linux/umajpvpn.desktop dist/package/packaging/linux/
           fi
           tar -czf "dist/umajpvpn-$VERSION-$GOOS-$GOARCH.tar.gz" -C dist/package .
       - name: Package Windows binary
@@ -158,6 +213,11 @@ jobs:
           $env:GOARCH = "amd64"
           $env:CGO_ENABLED = "0"
           go build -trimpath -ldflags="-s -w -X main.Version=$env:PRODUCT_VERSION" -o dist/package/umajpvpn.exe ./cmd/umajpvpn/
+      - name: Generate Windows icon
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check Pillow
+          python packaging/generate_icons.py --source packaging/linux/umajpvpn.png --ico dist/package/umajpvpn.ico
       - name: Install WiX Toolset
         shell: pwsh
         run: |
@@ -177,8 +237,12 @@ jobs:
 
   package-macos:
     name: macOS universal PKG installer
+    # PKG creation requires a macOS host; run it only for version tags, not PR checks.
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    runs-on: macos-latest
+    # Pin the runner image instead of following the moving macos-latest alias.
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -198,13 +262,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist pkgroot/usr/local/bin
+          mkdir -p dist pkgroot/usr/local/bin pkgroot/Applications
           for arch in amd64 arm64; do
             GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/umajpvpn-$arch" ./cmd/umajpvpn/
           done
           lipo -create -output pkgroot/usr/local/bin/umajpvpn dist/umajpvpn-amd64 dist/umajpvpn-arm64
           chmod 0755 pkgroot/usr/local/bin/umajpvpn
           lipo -info pkgroot/usr/local/bin/umajpvpn
+
+          iconset="dist/umajpvpn.iconset"
+          mkdir -p "$iconset"
+          sips -z 16 16 packaging/linux/umajpvpn.png --out "$iconset/icon_16x16.png" >/dev/null
+          sips -z 32 32 packaging/linux/umajpvpn.png --out "$iconset/icon_16x16@2x.png" >/dev/null
+          sips -z 32 32 packaging/linux/umajpvpn.png --out "$iconset/icon_32x32.png" >/dev/null
+          sips -z 64 64 packaging/linux/umajpvpn.png --out "$iconset/icon_32x32@2x.png" >/dev/null
+          sips -z 128 128 packaging/linux/umajpvpn.png --out "$iconset/icon_128x128.png" >/dev/null
+          sips -z 256 256 packaging/linux/umajpvpn.png --out "$iconset/icon_128x128@2x.png" >/dev/null
+          sips -z 256 256 packaging/linux/umajpvpn.png --out "$iconset/icon_256x256.png" >/dev/null
+          sips -z 512 512 packaging/linux/umajpvpn.png --out "$iconset/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512 packaging/linux/umajpvpn.png --out "$iconset/icon_512x512.png" >/dev/null
+          sips -z 1024 1024 packaging/linux/umajpvpn.png --out "$iconset/icon_512x512@2x.png" >/dev/null
+          iconutil -c icns "$iconset" -o dist/UmaJPVPN.icns
+
+          osacompile -o pkgroot/Applications/UmaJPVPN.app packaging/macos/UmaJPVPN.applescript
+          cp dist/UmaJPVPN.icns pkgroot/Applications/UmaJPVPN.app/Contents/Resources/UmaJPVPN.icns
+          plist="pkgroot/Applications/UmaJPVPN.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile UmaJPVPN" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string UmaJPVPN" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.shigure-ruiseki.umajpvpn" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.shigure-ruiseki.umajpvpn" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$plist"
           pkgbuild --root pkgroot --identifier com.shigure-ruiseki.umajpvpn --version "$VERSION" --install-location / --ownership recommended dist/umajpvpn-macos-universal.pkg
       - uses: actions/upload-artifact@v4
         with:
@@ -215,7 +300,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [test, build, package-windows, package-macos]
+    # Publish cross-platform assets without waiting for the macOS hosted runner.
+    needs: [test, build, package-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -238,3 +324,21 @@ jobs:
           name: UmaJPVPN ${{ github.ref_name }}
           generate_release_notes: true
           files: release_assets/*
+
+  release-macos:
+    name: Upload macOS PKG to GitHub Release
+    needs: [release, package-macos]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success' && needs.package-macos.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: umajpvpn-macos-installer
+          path: release_assets
+      - name: Upload macOS installer to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" release_assets/umajpvpn-macos-universal.pkg --clobber

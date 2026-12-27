@@ -10,10 +10,6 @@ cd "$ROOT_DIR"
 command -v go >/dev/null 2>&1 || die "Go is required. Install Go from https://go.dev/dl/."
 command -v git >/dev/null 2>&1 || die "Git is required."
 
-INSTALL_DIR="${INSTALL_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}"
-[[ -n "$INSTALL_DIR" ]] || die "Installation directory cannot be empty."
-mkdir -p "$INSTALL_DIR"
-
 if ! command -v nslookup >/dev/null 2>&1; then
   log "nslookup not found; attempting to install DNS utilities."
   if command -v apt-get >/dev/null 2>&1; then
@@ -50,13 +46,49 @@ if ! command -v openvpn >/dev/null 2>&1; then
   fi
 fi
 
+# Install through the native package manager so package removal works normally.
+DISTRO_ID=""
+if [[ -r /etc/os-release ]]; then
+  . /etc/os-release
+  DISTRO_ID="${ID:-}"
+fi
+
+case "$DISTRO_ID" in
+  arch|endeavouros|manjaro)
+    command -v makepkg >/dev/null 2>&1 || die "makepkg is required. Install base-devel."
+    (cd "$ROOT_DIR/packaging/arch" && makepkg -si --noconfirm)
+    log "Installed as an Arch package. Remove with: sudo pacman -R umajpvpn"
+    exit 0
+    ;;
+  debian|ubuntu|linuxmint|pop)
+    if ! command -v dpkg-deb >/dev/null 2>&1; then
+      sudo apt-get update
+      sudo apt-get install -y dpkg-dev
+    fi
+    ;;
+  fedora|rhel|centos|rocky|almalinux)
+    if ! command -v rpmbuild >/dev/null 2>&1; then
+      sudo dnf install -y rpm-build
+    fi
+    ;;
+  *)
+    die "Unsupported distribution for native package installation: $DISTRO_ID"
+    ;;
+esac
+
 BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
 trap 'rm -f "$BUILD_OUTPUT"' EXIT
 
-log "Building UmaJPVPN..."
-GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
+BUILD_VERSION="$(git describe --tags --abbrev=0 2>/dev/null || printf 'dev')"
+BUILD_VERSION="${BUILD_VERSION#v}"
 
-install -m 0755 "$BUILD_OUTPUT" "$INSTALL_DIR/umajpvpn"
+log "Building UmaJPVPN v$BUILD_VERSION..."
+GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
+
+
+UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" bash "$ROOT_DIR/packaging/linux/build-package.sh"
+log "Installed as a native package. Use your package manager to remove it."
+exit 0
 
 case ":${PATH:-}:" in
   *":$INSTALL_DIR:"*)
@@ -76,6 +108,15 @@ case ":${PATH:-}:" in
     fi
     ;;
 esac
+
+# Register the same app icon and terminal launcher for desktop environments.
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+ICON_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
+APPLICATIONS_DIR="$DATA_HOME/applications"
+mkdir -p "$ICON_DIR" "$APPLICATIONS_DIR"
+install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$ICON_DIR/umajpvpn.png"
+sed "s|^Exec=AppRun$|Exec=\"$INSTALL_DIR/umajpvpn\"|" "$ROOT_DIR/packaging/linux/umajpvpn.desktop" > "$APPLICATIONS_DIR/umajpvpn.desktop"
+log "Installed desktop launcher and icon."
 
 log "Installation complete."
 printf 'Binary: %s/umajpvpn\n' "$INSTALL_DIR"

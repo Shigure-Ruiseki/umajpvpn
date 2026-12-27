@@ -3,15 +3,19 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
+	updater "github.com/shigure-ruiseki/umajpvpn/internal/update"
 	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
 )
 
@@ -59,6 +63,9 @@ type tuiModel struct {
 	favStore         *favstore.Store
 	offlineFavorites []vpngate.Server
 	offlineSet       map[string]bool
+	latestRelease    *updater.Release
+	updating         bool
+	updateErr        error
 }
 
 type connResult struct {
@@ -417,7 +424,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 			hints = "s star   esc back   q quit"
 		default:
 			status = "ready  press enter to connect"
-			hints = "s star  enter connect  esc back  q quit"
+			hints = "s star  enter connect  u update  esc back  q quit"
 		}
 
 		y := 8
@@ -428,6 +435,13 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 		}
 		emitStr(scr, 0, y, status, statusStyle, w)
 		emitStr(scr, 0, y+1, hints, muted, w)
+		if m.latestRelease != nil {
+			emitStr(scr, 0, h-1, "update available: "+m.latestRelease.TagName+"  press u to install", green, w)
+		} else if m.updating {
+			emitStr(scr, 0, h-1, "downloading and installing update...", yellow, w)
+		} else if m.updateErr != nil {
+			emitStr(scr, 0, h-1, "update failed: "+m.updateErr.Error(), errSt, w)
+		}
 		return
 	}
 
@@ -448,7 +462,7 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 	}
 	header += fmt.Sprintf("  (%d)", len(m.filtered))
 	emitStr(scr, 0, 0, header, purpleLt, w)
-	emitStr(scr, 0, 1, "x auto  r ref  a all  f fast  v fav  c country  s star  enter  q quit", muted, w)
+	emitStr(scr, 0, 1, "x auto  r ref  a all  f fast  v fav  c country  s star  u update  enter  q quit", muted, w)
 
 	if m.loading {
 		emitStr(scr, 0, tuiHeaderRows, "fetching...", green, w)
@@ -517,6 +531,13 @@ func drawTUI(scr tcell.Screen, m *tuiModel) {
 		}
 	}
 	emitStr(scr, 0, h-tuiFooterRows+1, pos, muted, w)
+	if m.latestRelease != nil {
+		emitStr(scr, 0, h-1, "update available: "+m.latestRelease.TagName+"  press u to download and install", green, w)
+	} else if m.updateErr != nil {
+		emitStr(scr, 0, h-1, "update failed: "+m.updateErr.Error(), errSt, w)
+	} else if m.updating {
+		emitStr(scr, 0, h-1, "downloading and installing update...", yellow, w)
+	}
 }
 
 func startAutoConnect(m *tuiModel, resCh chan connResult) {
@@ -609,8 +630,29 @@ func startConnect(m *tuiModel, resCh chan connResult) {
 	}()
 }
 
+type updateCheckResult struct {
+	release *updater.Release
+	err     error
+}
+
+type updateInstallResult struct {
+	err error
+}
+
 func runTUI() int {
 	m := newTUIModel()
+	updateCheckCh := make(chan updateCheckResult, 1)
+	go func() {
+		if Version == "" || Version == "dev" || strings.HasPrefix(Version, "dev-") {
+			updateCheckCh <- updateCheckResult{}
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		release, err := updater.CheckLatest(ctx, Version)
+		updateCheckCh <- updateCheckResult{release: release, err: err}
+	}()
+	updateInstallCh := make(chan updateInstallResult, 1)
 
 	if favPath, err := favstore.DefaultPath(); err == nil {
 		store := favstore.New(favPath)
@@ -657,6 +699,20 @@ func runTUI() int {
 	for {
 		_, h := scr.Size()
 		select {
+		case update := <-updateCheckCh:
+			if update.err == nil {
+				m.latestRelease = update.release
+			}
+			draw()
+		case update := <-updateInstallCh:
+			if update.err != nil {
+				m.updating = false
+				m.updateErr = update.err
+				m.status = "update failed: " + update.err.Error()
+				draw()
+			} else {
+				return 0
+			}
 		case res := <-resCh:
 			m.resolveConn(res)
 			draw()
@@ -803,6 +859,23 @@ func runTUI() int {
 								m.toggleFavorite(m.filtered[m.cursor])
 								draw()
 							}
+						}
+					case 'u', 'U':
+						if m.latestRelease != nil && !m.updating && !m.connecting && !m.autoConnecting {
+							m.updating = true
+							m.updateErr = nil
+							m.status = "downloading and verifying " + m.latestRelease.TagName
+							if m.favStore != nil {
+								_ = m.favStore.Save()
+							}
+							_ = connect.Disconnect()
+							release := *m.latestRelease
+							go func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+								defer cancel()
+								updateInstallCh <- updateInstallResult{err: updater.DownloadAndInstall(ctx, release)}
+							}()
+							draw()
 						}
 					case 'd', 'D':
 						if m.detail != nil && m.connected != nil && m.connected.HostName == m.detail.HostName {

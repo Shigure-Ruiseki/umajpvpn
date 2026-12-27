@@ -72,7 +72,7 @@ func renderList(m Model) string {
 	hasOffline := len(m.offlineFavorites) > 0
 
 	b.WriteString("\n")
-	b.WriteString(MutedStyle.Render("x auto  r ref  f fast  v fav  s star  enter  q quit") + "\n")
+	b.WriteString(MutedStyle.Render("x auto  r ref  f fast  v fav  s star  u update  enter  q quit") + "\n")
 	b.WriteString(Divider(width-6) + "\n")
 
 	if len(m.filtered) == 0 && !hasOffline {

@@ -11,7 +11,6 @@ import (
 	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
 	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
 	"github.com/shigure-ruiseki/umajpvpn/internal/ui"
-	"github.com/shigure-ruiseki/umajpvpn/internal/update"
 )
 
 func main() {
@@ -20,8 +19,6 @@ func main() {
 		fmt.Println(Version)
 		return
 	}
-
-	go update.CheckAndNotify(Version)
 
 	if os.Getuid() != 0 {
 		cmd := exec.Command("sudo", "-v")
@@ -50,7 +47,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := tea.NewProgram(ui.InitialModel(store), tea.WithAltScreen())
+	p := tea.NewProgram(ui.InitialModel(store, Version), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Println("error:", err)
 		os.Exit(1)

@@ -87,6 +87,38 @@ jobs:
             binary="umajpvpn.exe"
           fi
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o "dist/package/$binary" ./cmd/umajpvpn/
+          if [ "$GOOS" = "linux" ]; then
+            case "$GOARCH" in
+              amd64) DEB_ARCH=amd64; RPM_ARCH=x86_64 ;;
+              arm64) DEB_ARCH=arm64; RPM_ARCH=aarch64 ;;
+            esac
+            sudo apt-get update
+            sudo apt-get install -y rpm
+            debroot="$RUNNER_TEMP/debroot"
+            install -Dm0755 "dist/package/$binary" "$debroot/usr/bin/umajpvpn"
+            install -Dm0644 packaging/linux/umajpvpn.desktop "$debroot/usr/share/applications/umajpvpn.desktop"
+            install -Dm0644 packaging/linux/umajpvpn.png "$debroot/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
+            mkdir -p "$debroot/DEBIAN"
+            cat > "$debroot/DEBIAN/control" <<EOF
+          Package: umajpvpn
+          Version: $VERSION
+          Section: net
+          Priority: optional
+          Architecture: $DEB_ARCH
+          Depends: openvpn, dnsutils
+          Maintainer: Shigure-Ruiseki
+          Description: Terminal VPN Gate client for Uma Musume JP
+           Routes the game API through Japanese VPN Gate relays.
+          EOF
+            dpkg-deb --root-owner-group --build "$debroot" "dist/umajpvpn-$VERSION-linux-$GOARCH.deb"
+            rpmdir="$RUNNER_TEMP/rpmbuild"
+            mkdir -p "$rpmdir"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            cp "dist/package/$binary" "$rpmdir/SOURCES/umajpvpn"
+            cp packaging/linux/umajpvpn.desktop packaging/linux/umajpvpn.png "$rpmdir/SOURCES/"
+            sed "s/^Version:.*/Version:        $VERSION/" packaging/fedora/umajpvpn.spec > "$rpmdir/SPECS/umajpvpn.spec"
+            rpmbuild --define "_topdir $rpmdir" --target "$RPM_ARCH" -bb "$rpmdir/SPECS/umajpvpn.spec"
+            cp "$rpmdir/RPMS/$RPM_ARCH/"*.rpm "dist/umajpvpn-$VERSION-linux-$GOARCH.rpm"
+          fi
       - name: Generate Windows icon
         if: matrix.goos == 'windows'
         run: |

@@ -8,7 +8,7 @@ UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN rela
 - Sorts servers by speed, auto-connects using the lowest reported ping, and saves favorites.
 - Excludes relays whose hostname starts with `public-vpn-`.
 - Routes only `api.games.umamusume.jp` through OpenVPN.
-- Checks for stable releases in the background at startup and notifies you when an update is available. Development builds skip this check; updates are never installed automatically.
+- Checks for stable releases in the background at startup. Press `u` when an update is available to download, verify, and install it automatically; the app restarts into the new version.
 
 ## Installation
 
@@ -51,7 +51,7 @@ Start the application:
 umajpvpn
 ```
 
-At startup, UmaJPVPN checks GitHub for a newer stable release in the background. If one is found, it sends a desktop notification with the release link (Linux requires `notify-send`; macOS uses Notification Center; Windows uses a Windows toast notification). Network errors and GitHub rate limits are ignored so they do not delay startup or affect VPN functionality. The application does not download or install updates automatically.
+At startup, UmaJPVPN checks GitHub for a newer stable release in the background. If one is found, the TUI shows an update prompt; press `u` to download the matching OS/architecture release, verify its SHA-256 checksum, replace the running executable, and restart into the new version. The update is never installed without the keypress. Network errors and GitHub rate limits are ignored so they do not delay startup or affect VPN functionality. The executable's containing directory must be writable by the current user.
 
 At startup, the application checks that `api.games.umamusume.jp` resolves to an IPv4 address. Linux also updates the managed entry in `/etc/hosts`; Windows uses system DNS and does not modify the hosts file. After an OpenVPN tunnel is established, the application sends a short HTTPS probe to the game API. HTTP 403/451 responses are treated as an explicit access block, and HTTP 429 is reported as rate-limited; connection or TLS failures are reported as unreachable rather than an IP ban. The tunnel is disconnected if the probe fails. Windows requests administrator permission when connecting.
 
@@ -68,7 +68,7 @@ At startup, the application checks that `api.games.umamusume.jp` resolves to an 
 | `v` | Show favorites only |
 | `s` | Toggle favorite |
 | `d` | Disconnect |
-| `q` | Quit |
+| `u` | Download and install an available update, then restart |\n| `q` | Quit |
 
 Select a server, press `Enter` to view its details, then press `Enter` again to connect. Press `x` from the server list to auto-connect: UmaJPVPN orders eligible Japan relays by the ping reported by VPN Gate and tries up to five candidates, moving to the next when tunnel establishment or the Game API connectivity check fails. Unknown/non-positive ping values are tried last. This uses VPN Gate's published ping value; it does not actively ICMP-probe every relay. Press `d` to disconnect.
 

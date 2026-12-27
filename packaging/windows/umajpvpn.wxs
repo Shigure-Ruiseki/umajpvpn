@@ -22,7 +22,7 @@
         <Component Id="UmaJPVPNExecutable" Guid="*">
           <File
             Id="UmaJPVPNExe"
-            Source="$(var.SourceDir)\\umajpvpn.exe"
+            Source="$(var.SourceDir)\umajpvpn.exe"
             KeyPath="yes" />
           <Environment
             Id="UserPath"

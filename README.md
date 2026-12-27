@@ -5,7 +5,7 @@ UmaJPVPN is a terminal-based VPN Gate client for connecting to Japanese VPN rela
 ## Features
 
 - Lists Japan-only VPN Gate servers.
-- Sorts servers by speed and saves favorites.
+- Sorts servers by speed, auto-connects using the lowest reported ping, and saves favorites.
 - Excludes relays whose hostname starts with `public-vpn-`.
 - Routes only `api.games.umamusume.jp` through OpenVPN.
 
@@ -54,12 +54,13 @@ At startup, the application checks that `api.games.umamusume.jp` resolves to an 
 | `Esc` | Go back / Cancel connection |
 | `r` | Refresh server list |
 | `f` | Sort by speed |
+| `x` | Auto-connect using the lowest reported ping (up to five attempts) |
 | `v` | Show favorites only |
 | `s` | Toggle favorite |
 | `d` | Disconnect |
 | `q` | Quit |
 
-Select a server, press `Enter` to view its details, then press `Enter` again to connect. Press `d` to disconnect.
+Select a server, press `Enter` to view its details, then press `Enter` again to connect. Press `x` from the server list to auto-connect: UmaJPVPN orders eligible Japan relays by the ping reported by VPN Gate and tries up to five candidates, moving to the next when tunnel establishment or the Game API connectivity check fails. Unknown/non-positive ping values are tried last. This uses VPN Gate's published ping value; it does not actively ICMP-probe every relay. Press `d` to disconnect.
 
 ## Project structure
 

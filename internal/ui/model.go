@@ -48,12 +48,6 @@ type msgDisconnect struct{}
 
 type msgCancelled struct{}
 
-type msgAutoConnectAttempt struct {
-	server vpngate.Server
-	index  int
-	ip     string
-	err    error
-}
 
 type msgSudoRefresh struct{}
 

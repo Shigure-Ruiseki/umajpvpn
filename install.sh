@@ -53,8 +53,11 @@ fi
 BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
 trap 'rm -f "$BUILD_OUTPUT"' EXIT
 
-log "Building UmaJPVPN..."
-GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
+BUILD_VERSION="$(git describe --tags --exact-match 2>/dev/null || git describe --tags --abbrev=0 2>/dev/null || printf 'dev')"
+BUILD_VERSION="${BUILD_VERSION#v}"
+
+log "Building UmaJPVPN v$BUILD_VERSION..."
+GOTOOLCHAIN=auto go build -trimpath -ldflags="-s -w -X main.Version=$BUILD_VERSION" -o "$BUILD_OUTPUT" ./cmd/umajpvpn/
 
 install -m 0755 "$BUILD_OUTPUT" "$INSTALL_DIR/umajpvpn"
 

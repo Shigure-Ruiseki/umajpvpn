@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="UmaJPVPN"
+    Manufacturer="Shigure-Ruiseki"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="{2B62E6F7-80B0-4B86-9BA8-21A19D8B8C13}"
+    Scope="perUser"
+    InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of UmaJPVPN is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="Main" Title="UmaJPVPN" Level="1">
+      <ComponentRef Id="UmaJPVPNExecutable" />
+    </Feature>
+  </Package>
+
+  <StandardDirectory Id="LocalAppDataFolder">
+    <Directory Id="INSTALLFOLDER" Name="UmaJPVPN">
+      <Component Id="UmaJPVPNExecutable" Guid="*">
+        <File
+          Id="UmaJPVPNExe"
+          Source="$(var.SourceDir)\umajpvpn.exe"
+          KeyPath="yes" />
+        <Environment
+          Id="UserPath"
+          Name="PATH"
+          Value="[INSTALLFOLDER]"
+          Permanent="no"
+          Part="last"
+          Action="set"
+          System="no" />
+      </Component>
+    </Directory>
+  </StandardDirectory>
+</Wix>

@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	GameAPIHostname = "api.games.umamusume.jp"
-	gameAPIHostname = GameAPIHostname
+	GameAPIHostname  = "api.games.umamusume.jp"
+	gameAPIHostname  = GameAPIHostname
 	hostsBeginMarker = "# BEGIN UMAJPVPN managed entries"
 	hostsEndMarker   = "# END UMAJPVPN managed entries"
 )
@@ -158,4 +158,3 @@ func replaceManagedHostsBlock(original []byte, ips []net.IP) ([]byte, error) {
 	kept = append(kept, hostsEndMarker)
 	return []byte(strings.Join(kept, "\n") + "\n"), nil
 }
-

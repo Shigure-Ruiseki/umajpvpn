@@ -569,9 +569,9 @@ func runTUI() int {
 
 						} else if m.connected != nil && m.connected.HostName == m.detail.HostName {
 
-					} else if len(m.detail.OvpnConfig) == 0 {
-						m.connErr = errors.New("offline server, no ovpn config")
-						draw()
+						} else if len(m.detail.OvpnConfig) == 0 {
+							m.connErr = errors.New("offline server, no ovpn config")
+							draw()
 						} else {
 							m.connecting = true
 							m.connErr = nil

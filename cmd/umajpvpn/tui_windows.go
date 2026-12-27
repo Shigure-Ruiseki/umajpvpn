@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -861,7 +861,7 @@ func runTUI() int {
 							}
 						}
 					case 'u', 'U':
-						if m.latestRelease != nil && !m.updating {
+						if m.latestRelease != nil && !m.updating && !m.connecting && !m.autoConnecting {
 							m.updating = true
 							m.updateErr = nil
 							m.status = "downloading and verifying " + m.latestRelease.TagName

@@ -47,14 +47,14 @@ type tuiModel struct {
 	filterCountries  []string
 	filterCountryIdx int
 
-	connecting bool
-	connected  *vpngate.Server
-	assignedIP string
-	connErr    error
+	connecting     bool
+	connected      *vpngate.Server
+	assignedIP     string
+	connErr        error
 	autoConnecting bool
-	autoCurrent *vpngate.Server
-	autoCancel chan struct{}
-	autoLogs []string
+	autoCurrent    *vpngate.Server
+	autoCancel     chan struct{}
+	autoLogs       []string
 
 	favStore         *favstore.Store
 	offlineFavorites []vpngate.Server

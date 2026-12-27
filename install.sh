@@ -75,12 +75,13 @@ case "$DISTRO_ID" in
     ;;
   debian|ubuntu|linuxmint|pop)
     if ! command -v dpkg-deb >/dev/null 2>&1; then
-      die "dpkg-deb is required. Install it with: sudo apt install dpkg-dev"
+      sudo apt-get update
+      sudo apt-get install -y dpkg-dev
     fi
     ;;
   fedora|rhel|centos|rocky|almalinux)
     if ! command -v rpmbuild >/dev/null 2>&1; then
-      die "rpmbuild is required. Install it with: sudo dnf install rpm-build"
+      sudo dnf install -y rpm-build
     fi
     ;;
   *)
@@ -88,7 +89,7 @@ case "$DISTRO_ID" in
     ;;
 esac
 
-UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" "$ROOT_DIR/packaging/linux/build-package.sh"
+UMAJ_PVPN_PREBUILT="$BUILD_OUTPUT" bash "$ROOT_DIR/packaging/linux/build-package.sh"
 log "Installed as a native package. Use your package manager to remove it."
 exit 0
 

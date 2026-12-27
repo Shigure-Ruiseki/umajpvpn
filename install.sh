@@ -80,10 +80,6 @@ case ":${PATH:-}:" in
     ;;
 esac
 
-log "Installation complete."
-printf 'Binary: %s/umajpvpn\n' "$INSTALL_DIR"
-printf 'Run:    umajpvpn\n'
-
 # Register the same app icon and terminal launcher for desktop environments.
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 ICON_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
@@ -92,3 +88,7 @@ mkdir -p "$ICON_DIR" "$APPLICATIONS_DIR"
 install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$ICON_DIR/umajpvpn.png"
 install -m 0644 "$ROOT_DIR/packaging/linux/umajpvpn.desktop" "$APPLICATIONS_DIR/umajpvpn.desktop"
 log "Installed desktop launcher and icon."
+
+log "Installation complete."
+printf 'Binary: %s/umajpvpn\n' "$INSTALL_DIR"
+printf 'Run:    umajpvpn\n'

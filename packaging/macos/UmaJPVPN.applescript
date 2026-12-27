@@ -1,9 +1,4 @@
-#!/bin/bash
-set -euo pipefail
-
-/usr/bin/osascript <<'APPLESCRIPT'
 tell application "Terminal"
     activate
     do script "/usr/local/bin/umajpvpn"
 end tell
-APPLESCRIPT

@@ -10,6 +10,7 @@
 
     <MajorUpgrade DowngradeErrorMessage="A newer version of UmaJPVPN is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="UmaJPVPNIcon" SourceFile="$(var.SourceDir)\umajpvpn.ico" />
 
     <Feature Id="Main" Title="UmaJPVPN" Level="1">
       <ComponentRef Id="UmaJPVPNExecutable" />
@@ -23,7 +24,15 @@
           <File
             Id="UmaJPVPNExe"
             Source="$(var.SourceDir)\umajpvpn.exe"
-            KeyPath="yes" />
+            KeyPath="yes">
+            <Shortcut
+              Id="StartMenuShortcut"
+              Directory="ProgramMenuFolder"
+              Name="UmaJPVPN"
+              WorkingDirectory="INSTALLFOLDER"
+              Icon="UmaJPVPNIcon"
+              IconIndex="0" />
+          </File>
           <Environment
             Id="UserPath"
             Name="PATH"

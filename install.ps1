@@ -33,7 +33,9 @@ if (Test-Path $Exe) {
 }
 
 $assetUrl = "https://github.com/$Repo/releases/download/v$version/umajpvpn-windows-amd64.exe"
+$iconUrl = "https://github.com/$Repo/releases/download/v$version/umajpvpn-windows-amd64.ico"
 $tmp = Join-Path $env:TEMP "umajpvpn-download.exe"
+$iconTmp = Join-Path $env:TEMP "umajpvpn-icon.ico"
 Write-Host "==> Downloading v$version ..." -ForegroundColor Cyan
 try {
     Invoke-WebRequest -Uri $assetUrl -OutFile $tmp -UseBasicParsing
@@ -43,7 +45,26 @@ try {
 }
 
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+try {
+    Invoke-WebRequest -Uri $iconUrl -OutFile $iconTmp -UseBasicParsing
+    Move-Item -Force $iconTmp (Join-Path $AppDir "umajpvpn.ico")
+} catch {
+    Write-Host "==> WARNING: could not download the app icon: $($_.Exception.Message)" -ForegroundColor Yellow
+}
 Move-Item -Force $tmp $Exe
+
+if (Test-Path (Join-Path $AppDir "umajpvpn.ico")) {
+    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+    New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
+    $shortcutPath = Join-Path $startMenu "UmaJPVPN.lnk"
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($shortcutPath)
+    $shortcut.TargetPath = $Exe
+    $shortcut.WorkingDirectory = $AppDir
+    $shortcut.Description = "VPN Gate client for Uma Musume JP"
+    $shortcut.IconLocation = "$(Join-Path $AppDir 'umajpvpn.ico'),0"
+    $shortcut.Save()
+}
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($userPath -notlike "*$AppDir*") {

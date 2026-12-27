@@ -23,7 +23,8 @@ case "$( . /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")" in
     case "$ARCH" in amd64) DEB_ARCH=amd64;; arm64) DEB_ARCH=arm64;; *) echo "Unsupported Debian architecture: $ARCH" >&2; exit 1;; esac
     PKG="$TMP/pkg"
     install -Dm755 "$BIN" "$PKG/usr/bin/umajpvpn"
-    install -Dm644 "$ROOT_DIR/packaging/linux/umajpvpn.desktop" "$PKG/usr/share/applications/umajpvpn.desktop"
+    install -Dm644 "$ROOT_DIR/packaging/linux/umajpvpn.desktop" "$TMP/umajpvpn.desktop"
+    sed 's|^Exec=AppRun$|Exec=/usr/bin/umajpvpn|' "$TMP/umajpvpn.desktop" > "$PKG/usr/share/applications/umajpvpn.desktop"
     install -Dm644 "$ROOT_DIR/packaging/linux/umajpvpn.png" "$PKG/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
     mkdir -p "$PKG/DEBIAN"
     cat > "$PKG/DEBIAN/control" <<EOF

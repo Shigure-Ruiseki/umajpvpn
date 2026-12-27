@@ -55,6 +55,13 @@ func connectAutoCandidate(server vpngate.Server, index int) tea.Cmd {
 	}
 }
 
+func pingLabel(ping int) string {
+	if ping <= 0 {
+		return "unknown ping"
+	}
+	return fmt.Sprintf("%dms", ping)
+}
+
 func renderAutoConnect(m Model) string {
 	var b strings.Builder
 	width := contentWidth(m)

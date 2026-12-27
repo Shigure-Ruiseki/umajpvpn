@@ -48,7 +48,6 @@ type msgDisconnect struct{}
 
 type msgCancelled struct{}
 
-
 type msgSudoRefresh struct{}
 
 type Model struct {

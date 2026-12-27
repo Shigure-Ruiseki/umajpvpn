@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 )
 
@@ -45,4 +44,3 @@ Remove-Item -LiteralPath $PSCommandPath -Force
 	return nil
 }
 
-var _ = filepath.Separator

@@ -14,7 +14,7 @@ Download the latest release from [GitHub Releases](https://github.com/Shigure-Ru
 
 ### Linux
 
-**Install from source (recommended):**
+**Install from source:**
 
 Requires Git and Go. Clone the repository and run the installer:
 
@@ -24,7 +24,24 @@ cd umajpvpn
 ./install.sh
 ```
 
-The script builds UmaJPVPN for your machine's architecture, installs it to `~/.local/bin`, and registers the desktop launcher and icon. It also attempts to install OpenVPN and DNS utilities if they are missing (using your distribution's package manager). If `~/.local/bin` is not in your PATH, the installer prints the command to add it.
+The installer builds a native package and installs it through the distribution package manager. The binary, desktop launcher, and icon are therefore tracked by the package manager and are removed when you uninstall UmaJPVPN. OpenVPN and DNS utilities are installed as system dependencies when missing.
+
+**Remove using your package manager:**
+
+| Distribution | Remove command |
+| --- | --- |
+| Debian / Ubuntu | `sudo apt remove umajpvpn` |
+| Fedora | `sudo dnf remove umajpvpn` |
+| Arch Linux | `sudo pacman -R umajpvpn` |
+
+**Install on Arch Linux directly:**
+
+```bash
+cd packaging/arch
+makepkg -si
+```
+
+The PKGBUILD builds from the corresponding Git tag and declares `openvpn` and `bind-tools` as dependencies.
 
 **Install from a release:**
 

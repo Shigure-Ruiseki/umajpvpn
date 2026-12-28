@@ -25,6 +25,9 @@ log "Downloading UmaJPVPN $RELEASE_TAG..."
 git clone --depth 1 --branch "$RELEASE_TAG" "$REPO_URL" "$ROOT_DIR" >/dev/null 2>&1 || die "Failed to download release $RELEASE_TAG."
 cd "$ROOT_DIR"
 
+# Use an absolute icon path so Rofi does not depend on icon-theme lookup.
+sed -i 's|^Icon=.*$|Icon=/usr/share/icons/hicolor/256x256/apps/umajpvpn.png|' "$ROOT_DIR/packaging/linux/umajpvpn.desktop"
+
 # Read the distribution metadata before installing system dependencies.
 DISTRO_ID=""
 DISTRO_LIKE=""

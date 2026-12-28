@@ -1,14 +1,15 @@
 pkgname=umajpvpn
 pkgver=1.0.3
-pkgrel=2
+pkgrel=4
 pkgdesc="Terminal VPN Gate client for Uma Musume JP"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Shigure-Ruiseki/umajpvpn"
 license=('MIT')
 depends=('openvpn' 'bind-tools')
 makedepends=('go' 'git')
-source=("git+${url}.git#tag=v${pkgver}")
-sha256sums=('SKIP')
+source=("git+${url}.git#tag=v${pkgver}"
+        "umajpvpn.png::https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/packaging/linux/umajpvpn.png")
+sha256sums=('SKIP' 'SKIP')
 
 build() {
   cd "${srcdir}/umajpvpn"
@@ -19,5 +20,6 @@ package() {
   cd "${srcdir}/umajpvpn"
   install -Dm755 umajpvpn "${pkgdir}/usr/bin/umajpvpn"
   install -Dm644 packaging/linux/umajpvpn.desktop "${pkgdir}/usr/share/applications/umajpvpn.desktop"
-  install -Dm644 packaging/linux/umajpvpn.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/umajpvpn.svg"
+  sed -i 's|^Icon=.*$|Icon=/usr/share/icons/hicolor/256x256/apps/umajpvpn.png|' "${pkgdir}/usr/share/applications/umajpvpn.desktop"
+  install -Dm644 "${srcdir}/umajpvpn.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
 }

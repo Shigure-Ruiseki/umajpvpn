@@ -11,38 +11,23 @@ import (
 	"time"
 )
 
-const (
-	githubMirrorURL = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
-	officialAPIURL  = "https://www.vpngate.net/api/iphone/"
-)
+const officialAPIURL = "https://www.vpngate.net/api/iphone/"
 
 var httpClient = &http.Client{
 	Timeout: 30 * time.Second,
 }
 
-// Fetch downloads VPN Gate servers from GitHub first.
-// If GitHub fails, it falls back to the official VPN Gate API.
+// Fetch downloads VPN Gate servers directly from the official VPN Gate API.
 func Fetch() ([]Server, error) {
-	servers, err := fetchFromURL(githubMirrorURL)
-	if err == nil && len(servers) > 0 {
-		return servers, nil
+	servers, err := fetchFromURL(officialAPIURL)
+	if err != nil {
+		return nil, fmt.Errorf("official VPN Gate API failed: %w", err)
+	}
+	if len(servers) == 0 {
+		return nil, fmt.Errorf("official VPN Gate API returned no valid servers")
 	}
 
-	// Fallback to official VPN Gate API.
-	fallbackServers, fallbackErr := fetchFromURL(officialAPIURL)
-	if fallbackErr == nil && len(fallbackServers) > 0 {
-		return fallbackServers, nil
-	}
-
-	if err != nil && fallbackErr != nil {
-		return nil, fmt.Errorf(
-			"GitHub mirror failed: %v; official API failed: %v",
-			err,
-			fallbackErr,
-		)
-	}
-
-	return nil, fmt.Errorf("no valid VPN Gate servers received")
+	return servers, nil
 }
 
 func fetchFromURL(url string) ([]Server, error) {
@@ -51,7 +36,7 @@ func fetchFromURL(url string) ([]Server, error) {
 		return nil, err
 	}
 
-	req.Header.Set("User-Agent", "vg5-vpngate-client/1.0")
+	req.Header.Set("User-Agent", "umajpvpn/1.0")
 	req.Header.Set("Accept", "text/csv,*/*")
 
 	resp, err := httpClient.Do(req)
@@ -85,13 +70,13 @@ func parseCSV(body io.Reader) ([]Server, error) {
 			continue
 		}
 
-		// Only parse Japan VPN Gate relays for UmaJPVPN.
-		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") {
+		// Skip CSV header if present.
+		if strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
 			continue
 		}
 
-		// Skip CSV header if present.
-		if strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
+		// Only parse Japan VPN Gate relays for UmaJPVPN.
+		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") {
 			continue
 		}
 

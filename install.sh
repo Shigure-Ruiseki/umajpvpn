@@ -104,7 +104,7 @@ case "$DISTRO_ID" in
 esac
 
 BUILD_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/umajpvpn.XXXXXX")"
-trap 'rm -f "$BUILD_OUTPUT"' EXIT
+trap 'rm -f "$BUILD_OUTPUT"; rm -rf "$WORK_DIR"' EXIT
 
 command -v go >/dev/null 2>&1 || die "Go is required. Install Go from https://go.dev/dl/."
 

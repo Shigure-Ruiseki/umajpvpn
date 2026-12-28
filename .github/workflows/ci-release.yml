@@ -149,9 +149,12 @@ jobs:
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
           install -m 0755 dist/package/umajpvpn "$appdir/usr/bin/umajpvpn"
           install -m 0755 packaging/linux/AppRun "$appdir/AppRun"
-          install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/umajpvpn.desktop"
+          # AppImage desktop entries use the icon name, not the absolute system path
+          # used by the native Debian/RPM packages to keep Rofi icon lookup reliable.
+          sed 's|^Icon=.*$|Icon=umajpvpn|' packaging/linux/umajpvpn.desktop > "$RUNNER_TEMP/umajpvpn-appimage.desktop"
+          install -m 0644 "$RUNNER_TEMP/umajpvpn-appimage.desktop" "$appdir/umajpvpn.desktop"
           install -m 0644 packaging/linux/umajpvpn.png "$appdir/umajpvpn.png"
-          install -m 0644 packaging/linux/umajpvpn.desktop "$appdir/usr/share/applications/umajpvpn.desktop"
+          install -m 0644 "$RUNNER_TEMP/umajpvpn-appimage.desktop" "$appdir/usr/share/applications/umajpvpn.desktop"
           install -m 0644 packaging/linux/umajpvpn.png "$appdir/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
           curl -fsSL https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -o dist/appimagetool
           chmod +x dist/appimagetool

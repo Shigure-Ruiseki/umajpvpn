@@ -1,6 +1,6 @@
 pkgname=umajpvpn
 pkgver=1.0.3
-pkgrel=2
+pkgrel=3
 pkgdesc="Terminal VPN Gate client for Uma Musume JP"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Shigure-Ruiseki/umajpvpn"
@@ -19,5 +19,5 @@ package() {
   cd "${srcdir}/umajpvpn"
   install -Dm755 umajpvpn "${pkgdir}/usr/bin/umajpvpn"
   install -Dm644 packaging/linux/umajpvpn.desktop "${pkgdir}/usr/share/applications/umajpvpn.desktop"
-  install -Dm644 packaging/linux/umajpvpn.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/umajpvpn.svg"
+  install -Dm644 packaging/linux/umajpvpn.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/umajpvpn.png"
 }

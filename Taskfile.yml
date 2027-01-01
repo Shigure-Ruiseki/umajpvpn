@@ -32,10 +32,9 @@ tasks:
 
   build:
     desc: Build the desktop application
-    deps:
+    cmds:
       - task: bindings
       - task: frontend:build
-    cmds:
       - mkdir -p bin
       - go build -trimpath -o bin/{{.APP_NAME}} .
 

@@ -3,8 +3,11 @@ package main
 import (
 	"embed"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path"
+	"regexp"
 	"strings"
 
 	"github.com/shigure-ruiseki/umajpvpn/internal/app"
@@ -20,8 +23,47 @@ var assets embed.FS
 // version is injected by release builds. Development builds intentionally disable updates.
 var version = "0.0.0-dev"
 
+var frontendAssetPattern = regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`)
+
+// validateFrontendAssets prevents a stale Vite placeholder from producing a blank
+// desktop window when someone invokes go build without building the React frontend.
+func validateFrontendAssets(fsys fs.FS) error {
+	index, err := fs.ReadFile(fsys, "frontend/dist/index.html")
+	if err != nil {
+		return fmt.Errorf("read embedded frontend index: %w", err)
+	}
+
+	var hasJavaScript, hasStylesheet bool
+	for _, match := range frontendAssetPattern.FindAllStringSubmatch(string(index), -1) {
+		assetURL := match[1]
+		assetPath := path.Join("frontend/dist", strings.TrimPrefix(assetURL, "/"))
+		if _, err := fs.Stat(fsys, assetPath); err != nil {
+			return fmt.Errorf("embedded frontend references missing asset %q: %w", assetURL, err)
+		}
+		switch {
+		case strings.HasSuffix(assetURL, ".js"):
+			hasJavaScript = true
+		case strings.HasSuffix(assetURL, ".css"):
+			hasStylesheet = true
+		}
+	}
+	if !hasJavaScript || !hasStylesheet {
+		return fmt.Errorf("embedded frontend is an unbuilt or stale Vite placeholder (JavaScript: %t, CSS: %t); run 'npm ci && npm run build' in frontend before building UmaJPVPN", hasJavaScript, hasStylesheet)
+	}
+	return nil
+}
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+
+	// Wails dev mode serves the frontend from Vite through this environment
+	// variable, so the embedded production bundle is not required there.
+	if os.Getenv("FRONTEND_DEVSERVER_URL") == "" {
+		if err := validateFrontendAssets(assets); err != nil {
+			slog.Error("frontend assets are not ready", "error", err)
+			os.Exit(1)
+		}
+	}
 
 	service, err := app.NewService()
 	if err != nil {

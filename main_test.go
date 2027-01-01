@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"testing/fstest"
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	githubprovider "github.com/wailsapp/wails/v3/pkg/updater/providers/github"
@@ -55,5 +56,44 @@ func TestUpdaterAssetMatcher(t *testing.T) {
 				t.Fatalf("updaterAssetMatcher() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateFrontendAssetsRejectsPlaceholder(t *testing.T) {
+	fsys := fstest.MapFS{
+		"frontend/dist/index.html": &fstest.MapFile{
+			Data: []byte(`<!doctype html><html><body><div id="root"></div></body></html>`),
+		},
+	}
+
+	if err := validateFrontendAssets(fsys); err == nil {
+		t.Fatal("expected an unbuilt frontend placeholder to be rejected")
+	}
+}
+
+func TestValidateFrontendAssetsRequiresReferencedFiles(t *testing.T) {
+	fsys := fstest.MapFS{
+		"frontend/dist/index.html": &fstest.MapFile{
+			Data: []byte(`<script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/app.css">`),
+		},
+		"frontend/dist/assets/app.js":  &fstest.MapFile{Data: []byte("/* app */")},
+		"frontend/dist/assets/app.css": &fstest.MapFile{Data: []byte("/* styles */")},
+	}
+
+	if err := validateFrontendAssets(fsys); err != nil {
+		t.Fatalf("expected valid frontend assets, got: %v", err)
+	}
+}
+
+func TestValidateFrontendAssetsRejectsMissingReferencedFile(t *testing.T) {
+	fsys := fstest.MapFS{
+		"frontend/dist/index.html": &fstest.MapFile{
+			Data: []byte(`<script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/app.css">`),
+		},
+		"frontend/dist/assets/app.js": &fstest.MapFile{Data: []byte("/* app */")},
+	}
+
+	if err := validateFrontendAssets(fsys); err == nil {
+		t.Fatal("expected a missing referenced asset to be rejected")
 	}
 }

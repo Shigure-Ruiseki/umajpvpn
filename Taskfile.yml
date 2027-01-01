@@ -27,18 +27,17 @@ tasks:
     desc: Generate Wails bindings and build the React frontend
     deps:
       - task: bindings
-    dir: frontend
     cmds:
-      - npm ci
-      - npm run build
+      - npm --prefix frontend ci
+      - npm --prefix frontend run build
 
   build:
-    desc: Build the desktop application
-    cmds:
-      - task: bindings
+    desc: Build the desktop application (frontend assets and Wails bindings included)
+    deps:
       - task: frontend:build
+    cmds:
       - mkdir -p bin
-      - go build -trimpath -o bin/{{.APP_NAME}} .
+      - go build -tags production -trimpath -o bin/{{.APP_NAME}} .
 
   test:
     desc: Run Go tests and vet

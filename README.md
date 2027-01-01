@@ -48,6 +48,8 @@ task test
 task frontend:build
 ```
 
+Use `task build` for desktop binaries. It generates Wails bindings and builds the React production bundle before compiling Go. A direct `go build` with an unbuilt frontend is rejected at startup with an actionable error instead of opening a blank window.
+
 ## Installation
 
 Download the latest release from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases), or use the platform installer script:

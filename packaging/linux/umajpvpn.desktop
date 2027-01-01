@@ -2,7 +2,8 @@
 Type=Application
 Name=UmaJPVPN
 Comment=VPN Gate client for Uma Musume JP
-Exec=AppRun
-Icon=/usr/share/icons/hicolor/256x256/apps/umajpvpn.png
-Terminal=true
+Exec=umajpvpn
+Icon=umajpvpn
+Terminal=false
 Categories=Network;
+StartupNotify=true

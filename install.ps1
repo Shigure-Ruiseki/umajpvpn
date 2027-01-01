@@ -1,80 +1,62 @@
-$ErrorActionPreference = "Stop"
+[CmdletBinding()]
+param(
+    [Parameter()]
+    [string]$Version
+)
 
-$Repo   = "Shigure-Ruiseki/umajpvpn"
-$AppDir = Join-Path $env:LOCALAPPDATA "UmaJPVPN"
-$Exe    = Join-Path $AppDir "umajpvpn.exe"
-
-Write-Host "==> umajpvpn installer" -ForegroundColor Cyan
-
-try {
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "umajpvpn-installer" }
-    $version = $release.tag_name.TrimStart("v")
-    Write-Host "==> Latest version: v$version" -ForegroundColor Green
-} catch {
-    Write-Host "==> ERROR: could not query GitHub releases: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -lt 6) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 }
+$Repository = 'Shigure-Ruiseki/umajpvpn'
+$ApiBase = "https://api.github.com/repos/$Repository"
 
-if (Test-Path $Exe) {
-    try {
-        $current = & $Exe --version 2>&1 | Out-String
-        if ($current -match "\d+\.\d+\.\d+") {
-            $installedVersion = $Matches[0]
-            if ($installedVersion -eq $version) {
-                Write-Host "==> umajpvpn already at v$version 窶・nothing to do." -ForegroundColor Green
-                exit 0
-            } else {
-                Write-Host "==> Updating umajpvpn v$installedVersion -> v$version" -ForegroundColor Yellow
-            }
-        }
-    } catch {
-        Write-Host "==> Could not query installed version, will reinstall." -ForegroundColor Yellow
-    }
-}
-
-$assetUrl = "https://github.com/$Repo/releases/download/v$version/umajpvpn-windows-amd64.exe"
-$iconUrl = "https://github.com/$Repo/releases/download/v$version/umajpvpn-windows-amd64.ico"
-$tmp = Join-Path $env:TEMP "umajpvpn-download.exe"
-$iconTmp = Join-Path $env:TEMP "umajpvpn-icon.ico"
-Write-Host "==> Downloading v$version ..." -ForegroundColor Cyan
-try {
-    Invoke-WebRequest -Uri $assetUrl -OutFile $tmp -UseBasicParsing
-} catch {
-    Write-Host "==> ERROR: download failed: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-
-New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-try {
-    Invoke-WebRequest -Uri $iconUrl -OutFile $iconTmp -UseBasicParsing
-    Move-Item -Force $iconTmp (Join-Path $AppDir "umajpvpn.ico")
-} catch {
-    Write-Host "==> WARNING: could not download the app icon: $($_.Exception.Message)" -ForegroundColor Yellow
-}
-Move-Item -Force $tmp $Exe
-
-if (Test-Path (Join-Path $AppDir "umajpvpn.ico")) {
-    $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-    New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
-    $shortcutPath = Join-Path $startMenu "UmaJPVPN.lnk"
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($shortcutPath)
-    $shortcut.TargetPath = $Exe
-    $shortcut.WorkingDirectory = $AppDir
-    $shortcut.Description = "VPN Gate client for Uma Musume JP"
-    $shortcut.IconLocation = "$(Join-Path $AppDir 'umajpvpn.ico'),0"
-    $shortcut.Save()
-}
-
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if ($userPath -notlike "*$AppDir*") {
-    $newPath = if ([string]::IsNullOrEmpty($userPath)) { $AppDir } else { "$userPath;$AppDir" }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-    Write-Host "==> Added ""$AppDir"" to your user PATH (new terminals only)." -ForegroundColor Yellow
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
+    throw 'Windows ARM64 is not supported by the current release packages.'
+} elseif ([Environment]::Is64BitOperatingSystem) {
+    $Architecture = 'amd64'
 } else {
-    Write-Host "==> ""$AppDir"" already in PATH." -ForegroundColor Gray
+    throw '32-bit Windows is not supported.'
 }
 
-Write-Host "==> umajpvpn v$version installed at:" -ForegroundColor Green
-Write-Host "    $Exe"
-Write-Host "==> Open a NEW terminal and run:  umajpvpn" -ForegroundColor Cyan
+if ($Version) {
+    $Version = $Version.TrimStart('v')
+    if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "Invalid version: $Version" }
+    $Release = Invoke-RestMethod -Uri "$ApiBase/releases/tags/v$Version" -Headers @{ Accept = 'application/vnd.github+json' }
+} else {
+    $Release = Invoke-RestMethod -Uri "$ApiBase/releases/latest" -Headers @{ Accept = 'application/vnd.github+json' }
+}
+
+$Tag = $Release.tag_name
+$AssetName = "umajpvpn-$Tag-windows-$Architecture.msi"
+$Asset = $Release.assets | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+if (-not $Asset) { throw "Release $Tag does not contain $AssetName" }
+
+$TemporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $TemporaryDirectory | Out-Null
+try {
+    $InstallerPath = Join-Path $TemporaryDirectory $AssetName
+    $ChecksumPath = Join-Path $TemporaryDirectory 'SHA256SUMS.txt'
+    Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $InstallerPath
+    Invoke-WebRequest -Uri "https://github.com/$Repository/releases/download/$Tag/SHA256SUMS.txt" -OutFile $ChecksumPath
+
+    $ChecksumLine = Get-Content -LiteralPath $ChecksumPath | Where-Object {
+        $_ -match ('^([a-fA-F0-9]{64})\s+\*?' + [regex]::Escape($AssetName) + '$')
+    } | Select-Object -First 1
+    if (-not $ChecksumLine) { throw "Checksum entry missing for $AssetName" }
+    $ExpectedHash = ($ChecksumLine -split '\s+')[0].ToLowerInvariant()
+    $ActualHash = (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ActualHash -ne $ExpectedHash) { throw "SHA-256 verification failed for $AssetName" }
+
+    Write-Host "Installing UmaJPVPN $Tag ($Architecture)..."
+    # The MSI is per-user and installs below LocalAppData; no elevation is needed.
+    $Process = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$InstallerPath`"", '/passive', '/norestart') -Wait -PassThru
+    if ($Process.ExitCode -notin @(0, 3010)) { throw "Windows Installer failed with exit code $($Process.ExitCode)" }
+    if ($Process.ExitCode -eq 3010) {
+        Write-Warning 'Installation succeeded; Windows restart is required to complete it.'
+    } else {
+        Write-Host "UmaJPVPN $Tag installed successfully."
+    }
+} finally {
+    Remove-Item -LiteralPath $TemporaryDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}

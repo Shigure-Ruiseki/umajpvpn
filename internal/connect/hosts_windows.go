@@ -8,9 +8,6 @@ import (
 	"net"
 )
 
-const GameAPIHostname = "api.games.umamusume.jp"
-const gameAPIHostname = GameAPIHostname
-
 // PrepareGameAPIHosts checks that the game API hostname resolves before the
 // application starts. Windows manages DNS through its network configuration,
 // so no hosts-file modification is needed.

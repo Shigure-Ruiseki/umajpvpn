@@ -7,3 +7,9 @@
 # scratch
 /tmp/
 /.openidea/
+
+# Wails / Vite frontend artifacts
+/frontend/node_modules/
+/frontend/bindings/
+/frontend/*.tsbuildinfo
+/frontend/dist/

@@ -170,6 +170,7 @@ func cleanupFiles() {
 	currentAuthPath = ""
 	currentStatusPath = ""
 	currentPID = 0
+	currentHelperPID = 0
 	currentCmd = nil
 	skipCleanup = false
 }

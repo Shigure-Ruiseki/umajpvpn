@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !darwin
 
 package connect
 
@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 )
 
@@ -39,12 +40,23 @@ func openvpnCmd(args []string) *exec.Cmd {
 	if os.Getuid() == 0 {
 		return exec.Command("openvpn", args...)
 	}
+	if runtime.GOOS == "linux" {
+		if binary, err := exec.LookPath("openvpn"); err == nil {
+			return exec.Command("pkexec", append([]string{binary}, args...)...)
+		}
+	}
 	full := append([]string{"openvpn"}, args...)
 	return exec.Command("sudo", full...)
 }
 
 func ensureElevation() error {
 	if os.Getuid() == 0 {
+		return nil
+	}
+	if runtime.GOOS == "linux" {
+		if _, err := exec.LookPath("pkexec"); err != nil {
+			return fmt.Errorf("Polkit pkexec is required to authorize VPN system networking privileges")
+		}
 		return nil
 	}
 	if err := exec.Command("sudo", "-n", "true").Run(); err != nil {

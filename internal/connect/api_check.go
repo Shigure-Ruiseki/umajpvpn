@@ -51,19 +51,25 @@ func checkGameAPI(endpoint string, client *http.Client) error {
 		return fmt.Errorf("create game API check request: %w", err)
 	}
 	req.Header.Set("User-Agent", "umajpvpn-connectivity-check")
+	logEvent("info", "Sending HTTPS request to https://"+gameAPIHostname+"/")
 	resp, err := client.Do(req)
 	if err != nil {
+		logEvent("error", fmt.Sprintf("Game API request failed · %v", err))
 		return fmt.Errorf("%w: %v", ErrGameAPIUnreachable, err)
 	}
+	logEvent("info", fmt.Sprintf("Game API responded · HTTP %d", resp.StatusCode))
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	switch resp.StatusCode {
 	case http.StatusForbidden, http.StatusUnavailableForLegalReasons:
+		logEvent("error", fmt.Sprintf("Game API rejected this relay · HTTP %d", resp.StatusCode))
 		return fmt.Errorf("%w (HTTP %d)", ErrGameAPIBlocked, resp.StatusCode)
 	case http.StatusTooManyRequests:
+		logEvent("error", "Game API rate limited this relay · HTTP 429")
 		return fmt.Errorf("%w (HTTP %d)", ErrGameAPIRateLimited, resp.StatusCode)
 	default:
+		logEvent("success", fmt.Sprintf("Game API connectivity verified · HTTP %d", resp.StatusCode))
 		// Any HTTP response proves HTTPS reached the API host. It does not
 		// imply that a game session or a particular API operation is authorized.
 		return nil

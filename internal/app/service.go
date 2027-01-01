@@ -58,10 +58,14 @@ func NewService() (*Service, error) {
 	if err := store.Load(); err != nil {
 		return nil, fmt.Errorf("load favorites: %w", err)
 	}
-	return &Service{
+	service := &Service{
 		favorites: store,
 		status:    ConnectionStatus{State: "disconnected"},
-	}, nil
+	}
+	connect.SetLogHandler(func(level, message string) {
+		service.emit("vpn:log", map[string]string{"level": level, "message": message})
+	})
+	return service, nil
 }
 
 func (s *Service) RefreshServers() ([]Server, error) {
@@ -174,6 +178,7 @@ func (s *Service) Connect(ip string) error {
 	s.emit("vpn:status", s.GetConnectionStatus())
 
 	go func(server vpngate.Server) {
+		s.emit("vpn:log", map[string]string{"level": "info", "message": fmt.Sprintf("Connecting to relay · %s (%s)", server.HostName, server.IP)})
 		_, err := connect.Connect(server.HostName, server.OvpnConfig)
 		if err == nil {
 			var assignedIP string
@@ -201,6 +206,7 @@ func (s *Service) Connect(ip string) error {
 		s.mu.Unlock()
 		s.emit("vpn:status", s.GetConnectionStatus())
 		if err != nil {
+			s.emit("vpn:log", map[string]string{"level": "error", "message": fmt.Sprintf("Connection failed · %s · %v", server.HostName, err)})
 			slog.Error("VPN connection failed", "server", server.HostName, "error", err)
 		}
 	}(*selected)

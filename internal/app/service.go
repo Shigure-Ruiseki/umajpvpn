@@ -1,0 +1,242 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/shigure-ruiseki/umajpvpn/internal/connect"
+	"github.com/shigure-ruiseki/umajpvpn/internal/favstore"
+	"github.com/shigure-ruiseki/umajpvpn/internal/selector"
+	"github.com/shigure-ruiseki/umajpvpn/internal/vpngate"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+type Server struct {
+	HostName     string `json:"hostName"`
+	IP           string `json:"ip"`
+	Ping         int    `json:"ping"`
+	Speed        int    `json:"speed"`
+	CountryLong  string `json:"countryLong"`
+	CountryShort string `json:"countryShort"`
+	Sessions     int    `json:"sessions"`
+	Operator     string `json:"operator"`
+	Favorite     bool   `json:"favorite"`
+}
+
+type Favorite struct {
+	IP       string `json:"ip"`
+	HostName string `json:"hostName"`
+	Alias    string `json:"alias,omitempty"`
+	SavedAt  string `json:"savedAt"`
+}
+
+type ConnectionStatus struct {
+	State    string `json:"state"`
+	Server   string `json:"server,omitempty"`
+	IP       string `json:"ip,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+type Service struct {
+	mu        sync.RWMutex
+	servers   []vpngate.Server
+	favorites *favstore.Store
+	status    ConnectionStatus
+	connecting bool
+}
+
+func NewService() (*Service, error) {
+	path, err := favstore.DefaultPath()
+	if err != nil {
+		return nil, fmt.Errorf("resolve favorites path: %w", err)
+	}
+	store := favstore.New(path)
+	if err := store.Load(); err != nil {
+		return nil, fmt.Errorf("load favorites: %w", err)
+	}
+	return &Service{
+		favorites: store,
+		status: ConnectionStatus{State: "disconnected"},
+	}, nil
+}
+
+func (s *Service) RefreshServers() ([]Server, error) {
+	servers, err := vpngate.Fetch()
+	if err != nil {
+		return nil, err
+	}
+	filtered, err := selector.Filter(servers, selector.Options{
+		CountryCode: "JP",
+		ExcludedCIDRs: selector.DefaultExcludedCIDRs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(filtered, func(i, j int) bool {
+		return filtered[i].Speed > filtered[j].Speed
+	})
+
+	s.mu.Lock()
+	s.servers = filtered
+	s.mu.Unlock()
+	return s.ListServers(), nil
+}
+
+func (s *Service) ListServers() []Server {
+	s.mu.RLock()
+	servers := append([]vpngate.Server(nil), s.servers...)
+	s.mu.RUnlock()
+
+	result := make([]Server, 0, len(servers))
+	for _, item := range servers {
+		result = append(result, Server{
+			HostName: item.HostName, IP: item.IP, Ping: item.Ping,
+			Speed: item.Speed, CountryLong: item.CountryLong,
+			CountryShort: item.CountryShort, Sessions: item.Sessions,
+			Operator: item.Operator, Favorite: s.favorites.IsFavorite(item.IP),
+		})
+	}
+	return result
+}
+
+func (s *Service) ListFavorites() []Favorite {
+	items := s.favorites.GetAll()
+	result := make([]Favorite, 0, len(items))
+	for _, item := range items {
+		result = append(result, Favorite{
+			IP: item.IP, HostName: item.HostName, Alias: item.Alias, SavedAt: item.SavedAt,
+		})
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].HostName < result[j].HostName })
+	return result
+}
+
+func (s *Service) ToggleFavorite(ip string) error {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return errors.New("server IP is required")
+	}
+	s.mu.RLock()
+	var selected *vpngate.Server
+	for i := range s.servers {
+		if s.servers[i].IP == ip {
+			copy := s.servers[i]
+			selected = &copy
+			break
+		}
+	}
+	s.mu.RUnlock()
+
+	if s.favorites.IsFavorite(ip) {
+		s.favorites.Remove(ip)
+	} else {
+		if selected == nil {
+			return errors.New("server is not in the current server list")
+		}
+		s.favorites.Add(selected.IP, selected.HostName, selected.CountryShort, selected.CountryLong)
+	}
+	return s.favorites.Save()
+}
+
+func (s *Service) GetConnectionStatus() ConnectionStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.status
+}
+
+// Connect starts OpenVPN asynchronously. The engine remains in internal/connect;
+// this service only coordinates desktop commands and publishes lifecycle events.
+func (s *Service) Connect(ip string) error {
+	s.mu.Lock()
+	if s.connecting || s.status.State == "connected" {
+		s.mu.Unlock()
+		return errors.New("a VPN connection is already active")
+	}
+	var selected *vpngate.Server
+	for i := range s.servers {
+		if s.servers[i].IP == ip {
+			copy := s.servers[i]
+			selected = &copy
+			break
+		}
+	}
+	if selected == nil {
+		s.mu.Unlock()
+		return errors.New("select a server from the refreshed server list")
+	}
+	s.connecting = true
+	s.status = ConnectionStatus{State: "connecting", Server: selected.HostName}
+	s.mu.Unlock()
+	s.emit("vpn:status", s.GetConnectionStatus())
+
+	go func(server vpngate.Server) {
+		_, err := connect.Connect(server.HostName, server.OvpnConfig)
+		if err == nil {
+			var assignedIP string
+			assignedIP, err = connect.WaitForTunnel()
+			if err == nil {
+				s.mu.Lock()
+				s.status = ConnectionStatus{State: "connected", Server: server.HostName, IP: assignedIP}
+				s.connecting = false
+				s.mu.Unlock()
+				s.emit("vpn:status", s.GetConnectionStatus())
+				return
+			}
+		}
+
+		if errors.Is(err, connect.ErrCancelConnect) {
+			err = nil
+		}
+		s.mu.Lock()
+		s.connecting = false
+		if err != nil {
+			s.status = ConnectionStatus{State: "error", Server: server.HostName, Error: err.Error()}
+		} else {
+			s.status = ConnectionStatus{State: "disconnected"}
+		}
+		s.mu.Unlock()
+		s.emit("vpn:status", s.GetConnectionStatus())
+		if err != nil {
+			slog.Error("VPN connection failed", "server", server.HostName, "error", err)
+		}
+	}(*selected)
+	return nil
+}
+
+func (s *Service) Disconnect() error {
+	s.mu.Lock()
+	if !s.connecting && s.status.State != "connected" {
+		s.mu.Unlock()
+		return nil
+	}
+	s.status = ConnectionStatus{State: "disconnecting"}
+	s.mu.Unlock()
+	s.emit("vpn:status", s.GetConnectionStatus())
+
+	if err := connect.Disconnect(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.connecting = false
+	s.status = ConnectionStatus{State: "disconnected"}
+	s.mu.Unlock()
+	s.emit("vpn:status", s.GetConnectionStatus())
+	return nil
+}
+
+func (s *Service) emit(name string, data any) {
+	if desktop := application.Get(); desktop != nil && desktop.Event != nil {
+		desktop.Event.Emit(name, data)
+	}
+}
+
+func (s *Service) Shutdown(_ context.Context) {
+	if err := s.Disconnect(); err != nil {
+		slog.Warn("disconnect during shutdown", "error", err)
+	}
+}

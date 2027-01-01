@@ -42,10 +42,10 @@ type ConnectionStatus struct {
 }
 
 type Service struct {
-	mu        sync.RWMutex
-	servers   []vpngate.Server
-	favorites *favstore.Store
-	status    ConnectionStatus
+	mu         sync.RWMutex
+	servers    []vpngate.Server
+	favorites  *favstore.Store
+	status     ConnectionStatus
 	connecting bool
 }
 
@@ -70,7 +70,7 @@ func (s *Service) RefreshServers() ([]Server, error) {
 		return nil, err
 	}
 	filtered, err := selector.Filter(servers, selector.Options{
-		CountryCode: "JP",
+		CountryCode:   "JP",
 		ExcludedCIDRs: selector.DefaultExcludedCIDRs,
 	})
 	if err != nil {

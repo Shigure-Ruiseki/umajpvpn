@@ -1,0 +1,46 @@
+version: "3"
+
+vars:
+  APP_NAME: umajpvpn
+  VITE_PORT: 9245
+
+tasks:
+  install:
+    desc: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - npm ci
+
+  bindings:
+    desc: Generate TypeScript bindings for Wails services
+    cmds:
+      - wails3 generate bindings
+
+  dev:
+    desc: Run the Wails desktop application with Vite HMR
+    deps:
+      - task: bindings
+    cmds:
+      - wails3 dev
+
+  frontend:build:
+    desc: Build the React frontend
+    dir: frontend
+    cmds:
+      - npm ci
+      - npm run build
+
+  build:
+    desc: Build the desktop application
+    deps:
+      - task: bindings
+      - task: frontend:build
+    cmds:
+      - mkdir -p bin
+      - go build -trimpath -o bin/{{.APP_NAME}} .
+
+  test:
+    desc: Run Go tests and vet
+    cmds:
+      - go test ./...
+      - go vet ./...

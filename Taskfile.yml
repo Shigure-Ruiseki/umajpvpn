@@ -9,7 +9,7 @@ tasks:
     desc: Install frontend dependencies
     dir: frontend
     cmds:
-      - npm ci
+      - npm install
 
   bindings:
     desc: Generate TypeScript bindings for Wails services

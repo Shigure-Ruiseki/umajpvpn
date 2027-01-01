@@ -2,15 +2,23 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/shigure-ruiseki/umajpvpn/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
+	githubprovider "github.com/wailsapp/wails/v3/pkg/updater/providers/github"
+	"golang.org/x/mod/semver"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// version is injected by release builds. Development builds intentionally disable updates.
+var version = "0.0.0-dev"
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
@@ -31,6 +39,26 @@ func main() {
 			application.NewService(service),
 		},
 	})
+
+	if semver.IsValid("v"+version) && !strings.Contains(version, "-dev") {
+		provider, err := githubprovider.New(githubprovider.Config{
+			Repository:    "Shigure-Ruiseki/umajpvpn",
+			ChecksumAsset: "SHA256SUMS.txt",
+			AssetMatcher:  updaterAssetMatcher,
+		})
+		if err != nil {
+			slog.Error("configure update provider", "error", err)
+			os.Exit(1)
+		}
+		if err := desktop.Updater.Init(updater.Config{
+			CurrentVersion: version,
+			Providers:      []updater.Provider{provider},
+		}); err != nil {
+			slog.Error("initialize updater", "error", err)
+			os.Exit(1)
+		}
+	}
+	desktop.RegisterService(application.NewService(app.NewUpdateService(desktop.Updater, version)))
 	desktop.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "UmaJPVPN",
 		Width:  1180,
@@ -42,4 +70,34 @@ func main() {
 		slog.Error("UmaJPVPN exited with error", "error", err)
 		os.Exit(1)
 	}
+}
+
+// updaterAssetMatcher selects a single portable payload. Managed MSI/PKG
+// installations are handled by UpdateService through their native installers.
+func updaterAssetMatcher(req updater.CheckRequest, assets []githubprovider.ReleaseAsset) int {
+	platform := req.Platform
+	if platform == "darwin" {
+		platform = "macos"
+	}
+	var suffix string
+	switch platform {
+	case "linux":
+		if os.Getenv("APPIMAGE") != "" {
+			suffix = fmt.Sprintf("-linux-%s.AppImage", req.Arch)
+		} else {
+			suffix = fmt.Sprintf("-linux-%s-updater.tar.gz", req.Arch)
+		}
+	case "windows":
+		suffix = fmt.Sprintf("-windows-%s-updater.zip", req.Arch)
+	case "macos":
+		suffix = fmt.Sprintf("-macos-%s-updater.tar.gz", req.Arch)
+	default:
+		return -1
+	}
+	for i, asset := range assets {
+		if strings.HasSuffix(strings.ToLower(asset.Name), strings.ToLower(suffix)) {
+			return i
+		}
+	}
+	return -1
 }

@@ -24,7 +24,9 @@ tasks:
       - wails3 dev
 
   frontend:build:
-    desc: Build the React frontend
+    desc: Generate Wails bindings and build the React frontend
+    deps:
+      - task: bindings
     dir: frontend
     cmds:
       - npm ci

@@ -19,7 +19,7 @@ internal/
   connect/                  OpenVPN lifecycle, routing and API reachability
   favstore/                 Persistent favorites
   selector/                 Japan relay filtering and ranking
-  update/                   Release update checks and installation
+  app/                      Wails services, release updater and native installers
   vpngate/                  VPN Gate API client and server models
 frontend/
   src/                      React UI
@@ -45,8 +45,39 @@ Build and verify:
 ```sh
 task build
 task test
-cd frontend && npm run build
+task frontend:build
 ```
+
+## Installation
+
+Download the latest release from [GitHub Releases](https://github.com/Shigure-Ruiseki/umajpvpn/releases), or use the platform installer script:
+
+**Linux / macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.sh | sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
+```
+
+To install a specific version on Windows, download the script and pass `-Version 1.2.3`:
+
+```powershell
+Invoke-RestMethod https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | Set-Content install.ps1
+.\install.ps1 -Version 1.2.3
+```
+
+The scripts support `--version` / `-Version` to install a specific release and verify downloaded assets against `SHA256SUMS.txt` before installation. Linux selects DEB, RPM or Arch packages from the available package manager (with a user-local AppImage fallback); macOS uses the native PKG installer; Windows installs the per-user MSI.
+
+## Application updates
+
+Release builds enable the Wails v3 GitHub Releases updater. Portable builds and Linux AppImages use the native Wails update flow with dedicated single-payload archives. Windows MSI and macOS PKG installations use their native installers after checking the latest release and verifying its SHA-256 checksum. Development builds intentionally disable automatic updates.
+
+The release checksum file detects download corruption, but it is not an independent publisher signature. A compromised GitHub release could replace both an asset and its checksum; cryptographic release signing can be added separately.
 
 ## VPN behavior
 

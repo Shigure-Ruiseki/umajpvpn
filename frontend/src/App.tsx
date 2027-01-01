@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Events } from "@wailsio/runtime";
-import { Activity, ArrowDownUp, Heart, PlugZap, RefreshCw, ShieldCheck, Wifi, WifiOff } from "lucide-react";
+import { Activity, ArrowDownUp, Download, Heart, PlugZap, RefreshCw, ShieldCheck, Wifi, WifiOff } from "lucide-react";
 
 type Server = {
   hostName: string; ip: string; ping: number; speed: number;
@@ -19,6 +19,7 @@ import {
   RefreshServers,
   ToggleFavorite,
 } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
+import { CheckForUpdates, GetVersion } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
 
 function App() {
   const [servers, setServers] = useState<Server[]>([]);
@@ -28,6 +29,9 @@ function App() {
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [version, setVersion] = useState("...");
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
@@ -43,6 +47,7 @@ function App() {
 
   useEffect(() => {
     void refresh();
+    void GetVersion().then(setVersion).catch(() => setVersion("unknown"));
     const off = Events.On("vpn:status", (event) => setStatus(event.data as Status));
     return () => off();
   }, [refresh]);
@@ -73,6 +78,18 @@ function App() {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
+  async function checkForUpdates() {
+    setCheckingUpdates(true);
+    setUpdateMessage("");
+    try {
+      setUpdateMessage(await CheckForUpdates());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
+
   return (
     <main className="shell">
       <aside className="sidebar">
@@ -83,13 +100,14 @@ function App() {
         <div className="sidebar-bottom"><span className="status-dot"/><span>VPN engine ready</span><small>OpenVPN</small></div>
       </aside>
       <section className="content">
-        <header className="topbar"><div><span className="eyebrow">CONNECTION</span><h1>VPN Gate</h1></div><button className="icon-button" onClick={() => void refresh()} disabled={loading} title="Refresh servers"><RefreshCw size={17} className={loading ? "spin" : ""}/></button></header>
+        <header className="topbar"><div><span className="eyebrow">CONNECTION · v{version}</span><h1>VPN Gate</h1></div><div className="toolbar"><button className="secondary-button" onClick={() => void checkForUpdates()} disabled={checkingUpdates}><Download size={15} className={checkingUpdates ? "spin" : ""}/>{checkingUpdates ? "Checking…" : "Check for updates"}</button><button className="icon-button" onClick={() => void refresh()} disabled={loading} title="Refresh servers"><RefreshCw size={17} className={loading ? "spin" : ""}/></button></div></header>
         <section className={"connection-card " + (status.state === "connected" ? "connected" : "")}>
           <div className="connection-symbol">{status.state === "connected" ? <ShieldCheck size={25}/> : <PlugZap size={25}/>}</div>
           <div className="connection-copy"><span className="eyebrow">TUNNEL STATUS</span><strong>{status.state === "connected" ? "Protected connection" : status.state === "connecting" ? "Connecting…" : status.state === "disconnecting" ? "Disconnecting…" : status.state === "error" ? "Connection failed" : "Not connected"}</strong><span>{status.server ? status.server + (status.ip ? " · " + status.ip : "") : "Only Uma Musume JP API traffic is routed through the VPN."}</span></div>
           {status.state === "connected" ? <button className="danger-button" onClick={() => void disconnect()}><WifiOff size={16}/> Disconnect</button> : <span className="secure-label"><ShieldCheck size={15}/> Split tunneling</span>}
         </section>
         {error && <div className="error-banner">{error}</div>}
+        {updateMessage && <div className="update-banner">{updateMessage}</div>}
         {status.error && <div className="error-banner">{status.error}</div>}
         <div className="section-heading"><div><span className="eyebrow">VPN GATE · JAPAN</span><h2>Available servers <span>{visibleServers.length}</span></h2></div><div className="toolbar"><label className="search"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…"/></label><button className="secondary-button" onClick={() => void refresh()} disabled={loading}><ArrowDownUp size={15}/> Refresh</button></div></div>
         <div className="table-wrap"><table><thead><tr><th>SERVER</th><th>LATENCY</th><th>SPEED</th><th>SESSIONS</th><th> </th></tr></thead><tbody>

@@ -31,7 +31,9 @@ var cancelCh chan struct{}
 var currentCmd *exec.Cmd
 
 func Connect(hostname string, ovpnConfig []byte) (int, error) {
+	logEvent("info", fmt.Sprintf("Preparing VPN connection · %s", hostname))
 	if err := checkOpenVPN(); err != nil {
+		logEvent("error", fmt.Sprintf("OpenVPN preflight failed · %v", err))
 		return 0, err
 	}
 
@@ -48,10 +50,14 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 	currentStatusPath = filepath.Join(tempDir, "openvpn.status")
 	currentPID = 0
 
+	logEvent("info", "Requesting administrator privileges")
 	if err := ensureElevation(); err != nil {
+		logEvent("error", fmt.Sprintf("Administrator authorization failed · %v", err))
 		return 0, err
 	}
+	logEvent("info", "Preparing Game API host routing")
 	if err := ensureGameAPIHosts(); err != nil {
+		logEvent("error", fmt.Sprintf("Game API host preparation failed · %v", err))
 		return 0, err
 	}
 
@@ -91,11 +97,13 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 	}
 	defer logFile.Close()
 
+	logEvent("info", "Starting OpenVPN process")
 	if err := startOpenVPN(args, logFile); err != nil {
-
+		logEvent("error", fmt.Sprintf("OpenVPN failed to start · %v", err))
 		cleanupFiles()
 		return 0, err
 	}
+	logEvent("info", fmt.Sprintf("OpenVPN process started · PID %d", currentPID))
 
 	_ = os.WriteFile(currentPIDPath, []byte(strconv.Itoa(currentPID)), 0644)
 	return currentPID, nil
@@ -121,6 +129,7 @@ func WaitForTunnel() (string, error) {
 			return "", ErrCancelConnect
 
 		case <-deadline:
+			logEvent("error", "Connection timed out · VPN tunnel was not established within 30 seconds")
 			if err := logError(); err != nil {
 				return "", err
 			}
@@ -134,10 +143,16 @@ func WaitForTunnel() (string, error) {
 				return "", err
 			}
 			if ip, ok := findTunnelIP(); ok {
+				logEvent("success", fmt.Sprintf("VPN tunnel established · assigned IP %s", ip))
+				logEvent("info", "Checking Uma Musume Game API connectivity through VPN relay")
 				if err := CheckGameAPI(); err != nil {
+					logEvent("error", fmt.Sprintf("Game API connectivity check failed · %v", err))
+					logEvent("info", "Disconnecting VPN because Game API validation failed")
 					_ = Disconnect()
+					logEvent("error", "VPN connection rejected · Game API is not reachable through this relay")
 					return "", err
 				}
+				logEvent("success", "Game API is reachable through this VPN relay")
 				return ip, nil
 			}
 		}
@@ -145,6 +160,7 @@ func WaitForTunnel() (string, error) {
 }
 
 func Disconnect() error {
+	logEvent("info", "Stopping OpenVPN process")
 	killCurrentProcess()
 	cleanupFiles()
 	return nil

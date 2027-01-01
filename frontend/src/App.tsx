@@ -91,12 +91,16 @@ function App() {
   useEffect(() => {
     void refresh();
     void GetVersion().then(setVersion).catch(() => setVersion("unknown"));
+    const offLog = Events.On("vpn:log", (event) => {
+      const entry = event.data as { level?: LogEntry["level"]; message?: string };
+      if (entry.message) appendLog(entry.level === "error" || entry.level === "success" ? entry.level : "info", entry.message);
+    });
     const off = Events.On("vpn:status", (event) => {
       const next = event.data as Status;
       setStatus(next);
       appendLog(next.state === "error" ? "error" : next.state === "connected" ? "success" : "info", statusMessage(next));
     });
-    return () => off();
+    return () => { off(); offLog(); };
   }, [refresh]);
 
   const visibleServers = useMemo(() => {
@@ -375,8 +379,8 @@ function App() {
                   <Button variant="ghost" size="icon-xs" title="Clear console" aria-label="Clear console" onClick={() => setLogs([])}><Trash2 /></Button>
                 </div>
               </div>
-              <div className="h-48 overflow-y-auto px-4 py-3 font-mono text-[11px] leading-5" role="log" aria-live="polite">
-                {logs.length === 0 ? <div className="text-muted-foreground/60">Waiting for VPN events…</div> : logs.map((entry) => <div key={entry.id} className="flex gap-3"><span className="shrink-0 text-muted-foreground/50">{entry.time}</span><span className={`shrink-0 uppercase ${entry.level === "error" ? "text-red-400" : entry.level === "success" ? "text-emerald-400" : "text-sky-400"}`}>{entry.level}</span><span className="break-all text-[#c8cbd0]">{entry.message}</span></div>)}
+              <div className="h-48 overflow-y-auto select-text px-4 py-3 font-mono text-[11px] leading-5" role="log" aria-live="polite">
+                {logs.length === 0 ? <div className="text-muted-foreground/60">Waiting for VPN events…</div> : logs.map((entry) => <div key={entry.id} className="grid cursor-text grid-cols-[8ch_8ch_minmax(0,1fr)] items-start gap-x-3 select-text"><span className="select-text whitespace-nowrap text-muted-foreground/50">{entry.time}</span><span className={`select-text whitespace-nowrap uppercase ${entry.level === "error" ? "text-red-400" : entry.level === "success" ? "text-emerald-400" : "text-sky-400"}`}>{entry.level}</span><span className="min-w-0 break-all select-text text-[#c8cbd0]">{entry.message}</span></div>)}
               </div>
             </section>
           )}

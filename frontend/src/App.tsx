@@ -10,29 +10,15 @@ type Server = {
 type Favorite = { ip: string; hostName: string; alias?: string; savedAt: string };
 type Status = { state: string; server?: string; ip?: string; error?: string };
 
-declare global {
-  interface Window {
-    go?: {
-      app?: {
-        Service?: {
-          RefreshServers: () => Promise<Server[]>;
-          ListServers: () => Promise<Server[]>;
-          ListFavorites: () => Promise<Favorite[]>;
-          ToggleFavorite: (ip: string) => Promise<void>;
-          Connect: (ip: string) => Promise<void>;
-          Disconnect: () => Promise<void>;
-          GetConnectionStatus: () => Promise<Status>;
-        };
-      };
-    };
-  }
-}
-
-const service = () => {
-  const api = window.go?.app?.Service;
-  if (!api) throw new Error("Wails bindings are not generated. Run the bindings generation task.");
-  return api;
-};
+import {
+  Connect,
+  Disconnect,
+  GetConnectionStatus,
+  ListFavorites,
+  ListServers,
+  RefreshServers,
+  ToggleFavorite,
+} from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
 
 function App() {
   const [servers, setServers] = useState<Server[]>([]);
@@ -47,7 +33,7 @@ function App() {
     setLoading(true); setError("");
     try {
       const [nextServers, nextFavorites, nextStatus] = await Promise.all([
-        service().RefreshServers(), service().ListFavorites(), service().GetConnectionStatus(),
+        RefreshServers(), ListFavorites(), GetConnectionStatus(),
       ]);
       setServers(nextServers); setFavorites(nextFavorites); setStatus(nextStatus);
     } catch (cause) {
@@ -71,19 +57,19 @@ function App() {
 
   async function toggleFavorite(ip: string) {
     try {
-      await service().ToggleFavorite(ip);
-      const [nextServers, nextFavorites] = await Promise.all([service().ListServers(), service().ListFavorites()]);
+      await ToggleFavorite(ip);
+      const [nextServers, nextFavorites] = await Promise.all([ListServers(), service().ListFavorites()]);
       setServers(nextServers); setFavorites(nextFavorites);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
   async function connect(ip: string) {
-    try { setError(""); await service().Connect(ip); }
+    try { setError(""); await Connect(ip); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
   async function disconnect() {
-    try { await service().Disconnect(); }
+    try { await Disconnect(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 

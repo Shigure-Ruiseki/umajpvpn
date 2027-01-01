@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !darwin
 
 package connect
 
@@ -9,14 +9,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
-)
-
-const (
-	GameAPIHostname  = "api.games.umamusume.jp"
-	gameAPIHostname  = GameAPIHostname
-	hostsBeginMarker = "# BEGIN UMAJPVPN managed entries"
-	hostsEndMarker   = "# END UMAJPVPN managed entries"
 )
 
 // PrepareGameAPIHosts resolves the game API and synchronizes its IPv4 addresses
@@ -68,6 +62,12 @@ func ensureGameAPIHosts() error {
 	cmd := exec.Command("sudo", installArgs...)
 	if os.Getuid() == 0 {
 		cmd = exec.Command("install", installArgs[1:]...)
+	} else if runtime.GOOS == "linux" {
+		installBinary, err := exec.LookPath("install")
+		if err != nil {
+			return fmt.Errorf("install command is required to update %s: %w", hostsPath, err)
+		}
+		cmd = exec.Command("pkexec", append([]string{installBinary}, installArgs[1:]...)...)
 	}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("update %s: %w: %s", hostsPath, err, strings.TrimSpace(string(output)))

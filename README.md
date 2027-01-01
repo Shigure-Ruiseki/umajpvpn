@@ -48,7 +48,7 @@ task test
 task frontend:build
 ```
 
-Use `task build` for desktop binaries. It generates Wails bindings and builds the React production bundle before compiling Go. A direct `go build` with an unbuilt frontend is rejected at startup with an actionable error instead of opening a blank window.
+Use `task build` for desktop binaries. It generates Wails bindings and builds the React production bundle before compiling Go. For a direct GoLand Run configuration (`go run .`), build the frontend once with `npm --prefix frontend ci && npm --prefix frontend run build`; the generated `frontend/dist` directory is local build output and is intentionally ignored by Git, matching SRearHub.
 
 ## Installation
 

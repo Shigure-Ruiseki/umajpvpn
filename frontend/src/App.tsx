@@ -87,7 +87,7 @@ function App() {
         <section className={"connection-card " + (status.state === "connected" ? "connected" : "")}>
           <div className="connection-symbol">{status.state === "connected" ? <ShieldCheck size={25}/> : <PlugZap size={25}/>}</div>
           <div className="connection-copy"><span className="eyebrow">TUNNEL STATUS</span><strong>{status.state === "connected" ? "Protected connection" : status.state === "connecting" ? "Connecting…" : status.state === "disconnecting" ? "Disconnecting…" : status.state === "error" ? "Connection failed" : "Not connected"}</strong><span>{status.server ? status.server + (status.ip ? " · " + status.ip : "") : "Only Uma Musume JP API traffic is routed through the VPN."}</span></div>
-          {status.state === "connected" || status.state === "connecting" ? <button className="danger-button" onClick={() => void disconnect()}><WifiOff size={16}/> Disconnect</button> : <span className="secure-label"><ShieldCheck size={15}/> Split tunneling</span>}
+          {status.state === "connected" ? <button className="danger-button" onClick={() => void disconnect()}><WifiOff size={16}/> Disconnect</button> : <span className="secure-label"><ShieldCheck size={15}/> Split tunneling</span>}
         </section>
         {error && <div className="error-banner">{error}</div>}
         {status.error && <div className="error-banner">{status.error}</div>}

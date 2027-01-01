@@ -218,9 +218,7 @@ func (s *Service) Disconnect() error {
 	s.mu.Unlock()
 	s.emit("vpn:status", s.GetConnectionStatus())
 
-	if err := connect.Disconnect(); err != nil {
-		return err
-	}
+	connect.Cancel()
 	s.mu.Lock()
 	s.connecting = false
 	s.status = ConnectionStatus{State: "disconnected"}

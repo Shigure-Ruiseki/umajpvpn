@@ -232,3 +232,8 @@ func (s *Service) emit(name string, data any) {
 	}
 }
 
+
+// ServiceShutdown tears down an active tunnel before the desktop process exits.
+func (s *Service) ServiceShutdown() error {
+	return s.Disconnect()
+}

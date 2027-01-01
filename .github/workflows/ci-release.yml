@@ -32,7 +32,7 @@ jobs:
       - name: Install Wails CLI and generate frontend bindings
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-          wails3 generate bindings
+          wails3 generate bindings -ts
       - name: Build frontend
         working-directory: frontend
         run: |

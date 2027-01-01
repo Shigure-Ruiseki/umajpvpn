@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -233,8 +232,3 @@ func (s *Service) emit(name string, data any) {
 	}
 }
 
-func (s *Service) Shutdown(_ context.Context) {
-	if err := s.Disconnect(); err != nil {
-		slog.Warn("disconnect during shutdown", "error", err)
-	}
-}

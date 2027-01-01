@@ -58,7 +58,7 @@ function App() {
   async function toggleFavorite(ip: string) {
     try {
       await ToggleFavorite(ip);
-      const [nextServers, nextFavorites] = await Promise.all([ListServers(), service().ListFavorites()]);
+      const [nextServers, nextFavorites] = await Promise.all([ListServers(), ListFavorites()]);
       setServers(nextServers); setFavorites(nextFavorites);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }

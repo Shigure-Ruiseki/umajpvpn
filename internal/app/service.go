@@ -35,10 +35,10 @@ type Favorite struct {
 }
 
 type ConnectionStatus struct {
-	State    string `json:"state"`
-	Server   string `json:"server,omitempty"`
-	IP       string `json:"ip,omitempty"`
-	Error    string `json:"error,omitempty"`
+	State  string `json:"state"`
+	Server string `json:"server,omitempty"`
+	IP     string `json:"ip,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 type Service struct {
@@ -60,7 +60,7 @@ func NewService() (*Service, error) {
 	}
 	return &Service{
 		favorites: store,
-		status: ConnectionStatus{State: "disconnected"},
+		status:    ConnectionStatus{State: "disconnected"},
 	}, nil
 }
 
@@ -231,7 +231,6 @@ func (s *Service) emit(name string, data any) {
 		desktop.Event.Emit(name, data)
 	}
 }
-
 
 // ServiceShutdown tears down an active tunnel before the desktop process exits.
 func (s *Service) ServiceShutdown() error {

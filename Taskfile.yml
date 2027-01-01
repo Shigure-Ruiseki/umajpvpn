@@ -14,7 +14,7 @@ tasks:
   bindings:
     desc: Generate TypeScript bindings for Wails services
     cmds:
-      - wails3 generate bindings
+      - wails3 generate bindings -ts
 
   dev:
     desc: Run the Wails desktop application with Vite HMR

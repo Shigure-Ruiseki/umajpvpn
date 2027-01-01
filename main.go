@@ -21,6 +21,7 @@ var assets embed.FS
 var version = "0.0.0-dev"
 
 func main() {
+	runHelperMode()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	service, err := app.NewService()

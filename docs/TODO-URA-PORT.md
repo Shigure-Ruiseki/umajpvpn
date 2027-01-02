@@ -1,95 +1,114 @@
-# TODO: Port UmamusumeResponseAnalyzer into UmaJPVPN
+# TODO: Full 1:1 behavioral port of UmamusumeResponseAnalyzer
 
 ## Goal
 
-Integrate the functionality of [UmamusumeResponseAnalyzer (URA)](https://github.com/umaai-project/UmamusumeResponseAnalyzer) directly into UmaJPVPN as a native Go backend + React UI feature. Do not ship URA as a separate .NET process or require users to run a second desktop application.
+Port the complete behavior and feature set of [UmamusumeResponseAnalyzer](https://github.com/umaai-project/UmamusumeResponseAnalyzer) into UmaJPVPN as native Go + React/Wails. No separate .NET host process.
 
-Target the existing UmaJPVPN architecture (Wails v3, Go services, React/TypeScript) and preserve the current VPN client behavior.
+This is a 1:1 behavioral port, not a selective reimplementation. C# source and .NET binaries cannot be reused as Go code, but every in-scope source component must have a Go/Wails equivalent or an explicit blocker. Do not silently omit DTOs, endpoints, plugins, UI workflows, commands, settings, routes, datasets or calculations.
 
-## Compatibility and safety constraints
+Architecture: [URA Native Architecture](architecture/URA-NATIVE-ARCHITECTURE.md).
 
-- [ ] Review URA's current packet-forwarding contract and pin the supported contract/version.
-- [ ] Keep compatibility with existing Hachimi installations and configuration.
-- [ ] Do not run the URA Hachimi-Edge installer or overwrite game executables, DLLs, mods, or existing Hachimi configuration.
-- [ ] Do not modify, replace, or expose credentials/configuration belonging to independent plugins such as SparkCollectPlugin.
-- [ ] Treat packet contents and game-provided identifiers as untrusted input; bound request sizes, queues, and retained data.
-- [ ] Keep analyzer startup/shutdown independent from VPN connect/disconnect lifecycle.
-- [ ] Clearly distinguish listener reachable from valid game packets received in status and diagnostics.
+## Repository constraints
+
+- [ ] Enable GitHub Issues, then migrate this roadmap into linked phase-scoped Issues.
+- [ ] Preserve VPN behavior; analyzer lifecycle is independent of VPN connect/disconnect.
+- [ ] Preserve existing Hachimi setup and independent plugins; never overwrite game files.
+- [ ] Pin URA source commit and forwarding contract for each audit/test baseline.
+- [ ] Preserve GPL-3.0-only obligations and third-party notices.
+
+## Phase 0 — Source inventory and parity ledger
+
+- [ ] Generate inventory of all source projects, files, namespaces, classes, interfaces, enums, methods and properties.
+- [ ] Record baseline: 2,860 C# files; recount when upstream revision changes.
+- [ ] Inventory all 2,783 Gallop files, nested DTOs, MessagePack keys and custom formatters.
+- [ ] Inventory GameApi.g.cs endpoint entries; normalize paths, detect duplicates and map request/response DTOs.
+- [ ] Inventory host modules: Program, Server, Config, Database, entities, skill manager/scoring, updater, game helpers and installer behavior.
+- [ ] Inventory plugin contracts, lifecycle, registration patterns, priorities, routes, WebSocket, settings and fault states.
+- [ ] Enumerate every external plugin package/repository, source revision, dependencies and supported game versions.
+- [ ] Inventory every UI workspace, command, hotkey, setting, localization resource and user workflow.
+- [ ] Inventory reference datasets, schemas, versions, updater rules and startup requirements.
+- [ ] Create source-to-target ledger with not-started, in-progress, ported, verified and blocked statuses; require evidence for verified.
 
 ## Phase 1 — Architecture and protocol
 
-- [ ] Audit URA host, endpoint catalog, packet collector, database, plugin contracts, and feature implementations.
-- [ ] Write an UmaJPVPN analyzer architecture/design note mapping URA concepts to Go packages and Wails services.
-- [ ] Implement HTTP receiver endpoints `/notify/request`, `/notify/response`, and `/notify/ping`.
-- [ ] Validate required Hachimi headers, including request ID format and associated game metadata.
-- [ ] Pair request/response packets by `(endpoint, X-Hachimi-Request-Id)`; never use FIFO pairing.
-- [ ] Decode documented MessagePack payload formats and request compression safely.
-- [ ] Implement bounded in-memory ingestion queues, backpressure/drop metrics, and clear error responses.
-- [ ] Add configurable bind address/port, defaulting to loopback and allowing LAN binding only when explicitly enabled.
-- [ ] Add protocol-level tests for valid, malformed, missing, duplicate, out-of-order, and unmatched packets.
+- [ ] Finalize docs/architecture/URA-NATIVE-ARCHITECTURE.md against source inventory.
+- [ ] Implement independent analyzer lifecycle and Wails service composition.
+- [ ] Implement POST /notify/request, POST /notify/response and GET /notify/ping.
+- [ ] Validate Hachimi headers and non-zero GUID-N X-Hachimi-Request-Id.
+- [ ] Preserve independent notification dispatch; HTTP layer does not wait for request/response pair.
+- [ ] Preserve serialized dispatch and deterministic analyzer order.
+- [ ] Resolve endpoints from generated source catalog.
+- [ ] Preserve lazy MessagePack projection and per-notification DTO cache.
+- [ ] Correlate by (endpoint, RequestId) only where required; never FIFO.
+- [ ] Verify compression/body semantics against pinned forwarder + host source.
+- [ ] Add body/header limits, bounded queue and explicit overload/backpressure.
+- [ ] Default listener to loopback; LAN binding requires opt-in.
+- [ ] Test malformed, missing, duplicate, out-of-order, unmatched and expired packets.
 
-## Phase 2 — Go domain model and persistence
+## Phase 2 — Complete Gallop catalog and DTO graph
 
-- [ ] Define typed Go models for game metadata, endpoints, requests, responses, and decoded payloads.
-- [ ] Port or independently generate endpoint catalog and response DTO coverage needed by supported analyzers.
-- [ ] Add a versioned database schema and migrations for captured data and analyzer results.
-- [ ] Implement retention limits, cleanup, and user controls for clearing captured data.
-- [ ] Ensure database writes do not block packet ingestion or the VPN service.
-- [ ] Add migration, serialization, and persistence/restart tests.
+- [ ] Port complete endpoint catalog, not just currently advertised features.
+- [ ] Port every request/response DTO and nested type.
+- [ ] Preserve MessagePack keys, nullability, enums, custom formatters and unknown-field behavior.
+- [ ] Generate source-to-Go mapping metadata.
+- [ ] Add golden MessagePack fixtures and decode parity tests for every DTO family.
+- [ ] Verify endpoint normalization, aliases, duplicate paths and unknown endpoint behavior.
+- [ ] Track source revision and regenerate/diff inventories on upstream changes.
 
-## Phase 3 — Analyzer/plugin architecture
+## Phase 3 — Domain, reference data and persistence
 
-- [ ] Design a Go-native analyzer registry with explicit lifecycle, capability metadata, and typed input/output contracts.
-- [ ] Implement endpoint dispatch and isolate analyzer failures so one analyzer cannot stop packet collection.
-- [ ] Define configuration and versioning for analyzers.
-- [ ] Document the supported extension model (built-in analyzers first; external plugin loading only if secure and portable).
-- [ ] Add analyzer lifecycle, dispatch, and failure-isolation tests.
+- [ ] Port all entities and business rules.
+- [ ] Preserve .br formats, loading, immutable snapshots and updater behavior.
+- [ ] Port names/events/skills/planning/talent/factors/speciality/saddle/succession/course/champion-meeting data.
+- [ ] Port every calculation with source fixtures and rounding/discount parity.
+- [ ] Audit plugin-owned durable state before choosing storage; do not assume SQL.
+- [ ] Add migrations only for state requiring durable storage.
+- [ ] Test data version, integrity, decompression limits, update and recovery.
 
-## Phase 4 — Feature parity
+## Phase 4 — Complete plugin/analyzer migration
 
-Implement and verify the user-facing URA feature set, with availability tied to supported game versions, servers, scenarios, and data/plugin coverage.
+- [ ] Implement Go plugin contracts matching source lifecycle, capabilities and typed invocations.
+- [ ] Implement Exact/Wildcard/Regex matching and priority/order semantics.
+- [ ] Implement initialization/start/configuration/disposal and callback leases.
+- [ ] Implement metadata, package validation, repository/update and dependency handling.
+- [ ] Implement plugin HTTP routes and WebSocket routes.
+- [ ] Implement availability checks, background failures and per-plugin/per-analyzer fault isolation.
+- [ ] Port every in-scope official and community plugin, not only README examples.
+- [ ] Preserve settings, outputs, UI contributions, edge cases and game/scenario variants.
+- [ ] Evaluate cross-platform WASM/WASI ABI; .NET binaries are not binary-compatible.
+- [ ] Test lifecycle, dispatch, routes, WebSocket, config and fault isolation for every plugin.
 
-- [ ] Training/career: event choices and their effects.
-- [ ] Training/career: scenario turn and progression information.
-- [ ] Training/career: skill purchase/scoring plan at career completion, including hint and status discounts.
-- [ ] Uma Musume records: Hall of Fame / completed career horse data.
-- [ ] Breeding: friend/parent and pedigree information.
-- [ ] Arena: opponent/team information.
-- [ ] Audit URA's current plugin catalog and add remaining analyzers in scope.
-- [ ] Create representative packet fixtures and regression tests for every supported feature.
-- [ ] Document unsupported endpoints/features rather than silently presenting incomplete results.
+## Phase 5 — Complete UI/workflow migration
 
-## Phase 5 — React UI and Wails integration
+- [ ] Map every URA workspace and workflow to React/Wails.
+- [ ] Port commands, hotkeys, settings pages, plugin config prompts and diagnostics.
+- [ ] Implement typed Wails methods/events and recoverable snapshots.
+- [ ] Implement safe declarative plugin UI contributions.
+- [ ] Preserve localization coverage and fallback behavior.
+- [ ] Port search/filter/sort/detail workflows where present in source.
+- [ ] Add loading, empty, unavailable-data, unsupported-version and error states.
+- [ ] Test every migrated frontend workflow.
 
-- [ ] Add an Analyzer section/page without disrupting VPN controls.
-- [ ] Add live receiver state: listening, packet count, last packet, decode errors, queue drops, and per-endpoint activity.
-- [ ] Add views for training events, scenario turns, skill plans, Hall of Fame, pedigrees, and Arena opponents.
-- [ ] Add search, filtering, sorting, and detail views appropriate to each dataset.
-- [ ] Add settings for receiver bind address/port, retention, and data management.
-- [ ] Add clear empty, loading, unsupported-version, and error states.
-- [ ] Expose typed Wails bindings/events; keep packet processing and persistence out of the frontend.
-- [ ] Add frontend tests for core analyzer views and event updates.
+## Phase 6 — Diagnostics, compatibility and release
 
-## Phase 6 — Diagnostics, documentation, and release
-
-- [ ] Add structured logs with endpoint/request ID context while redacting account identifiers and sensitive payload fields.
-- [ ] Add an export/diagnostics flow that requires user action and warns about personal data.
-- [ ] Update README with setup, supported Hachimi forwarding configuration, features, limitations, and troubleshooting.
-- [ ] Document that `/notify/ping` confirms listener reachability only, not successful game data capture.
-- [ ] Add protocol and architecture documentation, including compatibility notes.
-- [ ] Verify GPL-3.0-only notices and preserve third-party license attributions for reused URA code/assets.
-- [ ] Run Go tests, frontend typecheck/tests, and Linux/Windows builds.
-- [ ] Test against Steam Proton + Hachimi without replacing game files or existing plugins.
+- [ ] Distinguish listener reachable, packet received, validated, endpoint resolved, dispatched and analyzed.
+- [ ] Add structured logs/metrics with identifier and payload redaction.
+- [ ] Add explicit opt-in packet capture/export and retention controls.
+- [ ] Update README/docs to reflect verified parity.
+- [ ] Document Hachimi forwarding without replacing existing installation.
+- [ ] Verify GPL-3.0-only and third-party attribution.
+- [ ] Run Go tests, frontend typecheck/tests and Linux/Windows/macOS builds.
+- [ ] Test Steam Proton + Hachimi and independent plugins without overwriting game files/credentials.
+- [ ] Publish source-to-target parity report with verified items and explicit blockers.
 
 ## Acceptance criteria
 
-- UmaJPVPN receives and pairs Hachimi request/response packets correctly using request IDs.
-- Packet capture and analysis run in-process through Go; no .NET URA host is required.
-- Existing VPN functionality and existing Hachimi/plugin configuration remain intact.
-- Every feature marked supported has fixture-backed regression coverage and a working React view.
-- Diagnostics distinguish packets received, decoded, paired, and analyzed.
-- Documentation accurately states supported game versions, scenarios, endpoints, and known gaps.
-
-## Implementation notes
-
-This is a multi-phase port, not a one-commit feature. Land it incrementally behind an Analyzer feature boundary so the VPN client remains usable throughout development. Prefer reusable Go domain models and generated protocol data where appropriate; avoid blindly translating the entire generated C# DTO tree if only a subset is needed by implemented analyzers.
+- [ ] No unexplained omissions in source inventory.
+- [ ] Every in-scope source feature has a Go/Wails equivalent and parity evidence, or a documented blocker.
+- [ ] Protocol, endpoint resolution, DTO projection and dispatch match source fixtures.
+- [ ] Correlation uses endpoint + RequestId where required, never FIFO.
+- [ ] Plugins preserve behavior, settings, routes, WebSocket and UI contribution semantics.
+- [ ] Reference data and calculations match source.
+- [ ] VPN, Hachimi and independent plugin configurations remain intact.
+- [ ] Cross-platform builds and integration tests pass.
+- [ ] Documentation accurately reports verified coverage and blockers.

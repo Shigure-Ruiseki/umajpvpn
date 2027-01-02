@@ -20,6 +20,12 @@ func checkOpenVPN() error {
 }
 
 func killCurrentProcess() {
+	if runtime.GOOS == "linux" && os.Getuid() != 0 {
+		_ = helperStopOpenVPN()
+		currentCmd = nil
+		currentPID = 0
+		return
+	}
 	if currentCmd != nil && currentCmd.Process != nil {
 		_ = currentCmd.Process.Signal(syscall.SIGTERM)
 		_ = currentCmd.Wait()
@@ -27,6 +33,22 @@ func killCurrentProcess() {
 }
 
 func startOpenVPN(args []string, logFile *os.File) error {
+	if runtime.GOOS == "linux" && os.Getuid() != 0 {
+		hostsTmp := ""
+		if tmp, needsUpdate, err := prepareGameAPIHostsFile(); err == nil && needsUpdate {
+			hostsTmp = tmp
+		}
+		pid, err := helperStartOpenVPN(args, logFile.Name(), hostsTmp)
+		if err != nil {
+			if hostsTmp != "" {
+				_ = os.Remove(hostsTmp)
+			}
+			return fmt.Errorf("failed to start OpenVPN: %w", err)
+		}
+		currentCmd = nil
+		currentPID = pid
+		return nil
+	}
 	cmd := openvpnCmd(args)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -98,10 +120,7 @@ func ensureElevation() error {
 		return nil
 	}
 	if runtime.GOOS == "linux" {
-		if _, err := exec.LookPath("pkexec"); err != nil {
-			return fmt.Errorf("Polkit pkexec is required to authorize VPN system networking privileges")
-		}
-		return nil
+		return InitElevation()
 	}
 	if err := exec.Command("sudo", "-n", "true").Run(); err != nil {
 		return fmt.Errorf("sudo credentials expired: run 'sudo -v' again")

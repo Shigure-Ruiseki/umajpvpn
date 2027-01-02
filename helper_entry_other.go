@@ -1,6 +1,6 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
-// runHelperMode is only used by the Windows elevated OpenVPN launcher.
+// runHelperMode is only used by platform elevated OpenVPN helpers.
 func runHelperMode() {}

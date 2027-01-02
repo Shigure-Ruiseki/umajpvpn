@@ -239,7 +239,20 @@ func (s *Service) emit(name string, data any) {
 	}
 }
 
-// ServiceShutdown tears down an active tunnel before the desktop process exits.
+// ServiceShutdown tears down an active tunnel and exits the elevated helper before the desktop process exits.
 func (s *Service) ServiceShutdown() error {
-	return s.Disconnect()
+	err := s.Disconnect()
+	connect.ShutdownHelper()
+	return err
+}
+
+// ServiceStartup requests administrator privileges once when the app starts on Linux
+// so subsequent VPN switches do not prompt again.
+func (s *Service) ServiceStartup() error {
+	go func() {
+		if err := connect.InitElevation(); err != nil {
+			slog.Warn("initial elevation skipped or cancelled", "error", err)
+		}
+	}()
+	return nil
 }

@@ -31,6 +31,13 @@ func ensureGameAPIHosts() error {
 	defer os.Remove(tmpPath)
 
 	hostsPath := "/etc/hosts"
+	if runtime.GOOS == "linux" && os.Getuid() != 0 {
+		if err := helperInstallHosts(tmpPath); err != nil {
+			return fmt.Errorf("update %s: %w", hostsPath, err)
+		}
+		return nil
+	}
+
 	installArgs := []string{"install", "-m", "0644", tmpPath, hostsPath}
 	cmd := exec.Command("sudo", installArgs...)
 	if os.Getuid() == 0 {

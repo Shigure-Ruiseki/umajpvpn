@@ -1,6 +1,7 @@
 package vpngate
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/csv"
 	"fmt"
@@ -11,27 +12,53 @@ import (
 	"time"
 )
 
-const officialAPIURL = "https://www.vpngate.net/api/iphone/"
+const (
+	mirrorTimeout   = 10 * time.Second
+	fallbackTimeout = 30 * time.Second
+	maxCSVSize      = 32 << 20
+)
+
+const (
+	mirrorAPIURL   = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
+	officialAPIURL = "https://www.vpngate.net/api/iphone/"
+)
 
 var httpClient = &http.Client{
 	Timeout: 30 * time.Second,
 }
 
-// Fetch downloads VPN Gate servers directly from the official VPN Gate API.
+// Fetch downloads VPN Gate servers from the jsDelivr mirror first and falls
+// back to the official VPN Gate API if the mirror fails.
 func Fetch() ([]Server, error) {
-	servers, err := fetchFromURL(officialAPIURL)
-	if err != nil {
-		return nil, fmt.Errorf("official VPN Gate API failed: %w", err)
-	}
-	if len(servers) == 0 {
-		return nil, fmt.Errorf("official VPN Gate API returned no valid servers")
-	}
-
-	return servers, nil
+	return fetchFromSources([]string{mirrorAPIURL, officialAPIURL})
 }
 
-func fetchFromURL(url string) ([]Server, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func fetchFromSources(urls []string) ([]Server, error) {
+	var errs []string
+	for i, url := range urls {
+		timeout := fallbackTimeout
+		if i == 0 && len(urls) > 1 {
+			timeout = mirrorTimeout
+		}
+		servers, err := fetchFromURL(url, timeout)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", url, err))
+			continue
+		}
+		if len(servers) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: returned no valid servers", url))
+			continue
+		}
+		return servers, nil
+	}
+	return nil, fmt.Errorf("all VPN Gate sources failed (%s)", strings.Join(errs, "; "))
+}
+
+func fetchFromURL(url string, timeout time.Duration) ([]Server, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +76,12 @@ func fetchFromURL(url string) ([]Server, error) {
 		return nil, fmt.Errorf("HTTP status: %s", resp.Status)
 	}
 
-	return parseCSV(resp.Body)
+	limited := &io.LimitedReader{R: resp.Body, N: maxCSVSize + 1}
+	servers, err := parseCSV(limited)
+	if limited.N <= 0 {
+		return nil, fmt.Errorf("VPN Gate CSV response exceeds %d bytes", maxCSVSize)
+	}
+	return servers, err
 }
 
 func parseCSV(body io.Reader) ([]Server, error) {
@@ -58,14 +90,16 @@ func parseCSV(body io.Reader) ([]Server, error) {
 	reader.LazyQuotes = true
 	reader.FieldsPerRecord = -1
 
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, err
-	}
-
 	var servers []Server
 
-	for _, row := range records {
+	for {
+		row, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 		if len(row) < 15 {
 			continue
 		}

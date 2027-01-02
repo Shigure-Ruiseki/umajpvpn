@@ -47,6 +47,7 @@ type Service struct {
 	favorites  *favstore.Store
 	status     ConnectionStatus
 	connecting bool
+	connectGen uint64
 }
 
 func NewService() (*Service, error) {
@@ -95,13 +96,20 @@ func (s *Service) ListServers() []Server {
 	servers := append([]vpngate.Server(nil), s.servers...)
 	s.mu.RUnlock()
 
+	favs := s.favorites.GetAll()
+	favSet := make(map[string]struct{}, len(favs))
+	for _, fav := range favs {
+		favSet[fav.IP] = struct{}{}
+	}
+
 	result := make([]Server, 0, len(servers))
 	for _, item := range servers {
+		_, isFav := favSet[item.IP]
 		result = append(result, Server{
 			HostName: item.HostName, IP: item.IP, Ping: item.Ping,
 			Speed: item.Speed, CountryLong: item.CountryLong,
 			CountryShort: item.CountryShort, Sessions: item.Sessions,
-			Operator: item.Operator, Favorite: s.favorites.IsFavorite(item.IP),
+			Operator: item.Operator, Favorite: isFav,
 		})
 	}
 	return result
@@ -169,27 +177,48 @@ func (s *Service) Connect(ip string) error {
 		return errors.New("select a server from the refreshed server list")
 	}
 	hadActive := s.connecting || s.status.State == "connected"
+	s.connectGen++
+	gen := s.connectGen
 	s.connecting = true
 	s.status = ConnectionStatus{State: "connecting", Server: selected.HostName}
+	status := s.status
 	s.mu.Unlock()
 	if hadActive {
 		s.emit("vpn:log", map[string]string{"level": "info", "message": "Ending previous VPN connection before connecting to the new relay"})
 		connect.Cancel()
 	}
-	s.emit("vpn:status", s.GetConnectionStatus())
+	s.emit("vpn:status", status)
 
-	go func(server vpngate.Server) {
+	go func(server vpngate.Server, gen uint64) {
+		s.mu.RLock()
+		stale := s.connectGen != gen
+		s.mu.RUnlock()
+		if stale {
+			return
+		}
+
 		s.emit("vpn:log", map[string]string{"level": "info", "message": fmt.Sprintf("Connecting to relay · %s (%s)", server.HostName, server.IP)})
 		_, err := connect.Connect(server.HostName, server.OvpnConfig)
 		if err == nil {
+			s.mu.RLock()
+			stale = s.connectGen != gen
+			s.mu.RUnlock()
+			if stale {
+				return
+			}
 			var assignedIP string
 			assignedIP, err = connect.WaitForTunnel()
 			if err == nil {
 				s.mu.Lock()
+				if s.connectGen != gen {
+					s.mu.Unlock()
+					return
+				}
 				s.status = ConnectionStatus{State: "connected", Server: server.HostName, IP: assignedIP}
 				s.connecting = false
+				next := s.status
 				s.mu.Unlock()
-				s.emit("vpn:status", s.GetConnectionStatus())
+				s.emit("vpn:status", next)
 				return
 			}
 		}
@@ -198,19 +227,24 @@ func (s *Service) Connect(ip string) error {
 			err = nil
 		}
 		s.mu.Lock()
+		if s.connectGen != gen {
+			s.mu.Unlock()
+			return
+		}
 		s.connecting = false
 		if err != nil {
 			s.status = ConnectionStatus{State: "error", Server: server.HostName, Error: err.Error()}
 		} else {
 			s.status = ConnectionStatus{State: "disconnected"}
 		}
+		next := s.status
 		s.mu.Unlock()
-		s.emit("vpn:status", s.GetConnectionStatus())
+		s.emit("vpn:status", next)
 		if err != nil {
 			s.emit("vpn:log", map[string]string{"level": "error", "message": fmt.Sprintf("Connection failed · %s · %v", server.HostName, err)})
 			slog.Error("VPN connection failed", "server", server.HostName, "error", err)
 		}
-	}(*selected)
+	}(*selected, gen)
 	return nil
 }
 
@@ -220,16 +254,17 @@ func (s *Service) Disconnect() error {
 		s.mu.Unlock()
 		return nil
 	}
+	s.connectGen++
 	s.status = ConnectionStatus{State: "disconnecting"}
 	s.mu.Unlock()
-	s.emit("vpn:status", s.GetConnectionStatus())
+	s.emit("vpn:status", ConnectionStatus{State: "disconnecting"})
 
 	connect.Cancel()
 	s.mu.Lock()
 	s.connecting = false
 	s.status = ConnectionStatus{State: "disconnected"}
 	s.mu.Unlock()
-	s.emit("vpn:status", s.GetConnectionStatus())
+	s.emit("vpn:status", ConnectionStatus{State: "disconnected"})
 	return nil
 }
 

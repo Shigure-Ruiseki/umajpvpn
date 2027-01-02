@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -25,10 +26,11 @@ func installSystemPackage(packagePath string) error {
 		return errors.New("osascript is required to request administrator authorization")
 	}
 	path := filepath.Clean(packagePath)
-	if strings.ContainsAny(path, "'\n\r") {
+	if strings.ContainsAny(path, "\n\r") {
 		return errors.New("unsafe temporary package path")
 	}
-	script := "do shell script \"/usr/sbin/installer -pkg '" + path + "' -target /\" with administrator privileges"
+	quotedPath := "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
+	script := "do shell script " + strconv.Quote("/usr/sbin/installer -pkg "+quotedPath+" -target /") + " with administrator privileges"
 	cmd := exec.Command("/usr/bin/osascript", "-e", script)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

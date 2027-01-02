@@ -3,16 +3,22 @@ package connect
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
+const maxLogTailBytes = 64 * 1024
+
 var (
+	stateMu sync.Mutex
+
 	tempDir string
 
 	currentFile       string
@@ -23,13 +29,24 @@ var (
 	currentPID        int
 	currentHelperPID  int
 	skipCleanup       bool
+
+	cancelCh   chan struct{}
+	currentCmd *exec.Cmd
 )
 
-var errPIDNotReady = errors.New("pid not ready yet")
-
 var ErrCancelConnect = errors.New("connection cancelled")
-var cancelCh chan struct{}
-var currentCmd *exec.Cmd
+
+func isCancelled(ch chan struct{}) bool {
+	if ch == nil {
+		return true
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
 
 func Connect(hostname string, ovpnConfig []byte) (int, error) {
 	logEvent("info", fmt.Sprintf("Preparing VPN connection · %s", hostname))
@@ -38,43 +55,65 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 		return 0, err
 	}
 
-	cancelCh = make(chan struct{})
+	ch := make(chan struct{})
+	stateMu.Lock()
+	cancelCh = ch
+	stateMu.Unlock()
 
 	if err := prepareTempDir(); err != nil {
 		return 0, err
 	}
 
-	currentFile = filepath.Join(tempDir, "config.ovpn")
-	currentLogPath = filepath.Join(tempDir, "openvpn.log")
-	currentPIDPath = filepath.Join(tempDir, "openvpn.pid")
-	currentAuthPath = filepath.Join(tempDir, "openvpn.auth")
-	currentStatusPath = filepath.Join(tempDir, "openvpn.status")
+	stateMu.Lock()
+	dir := tempDir
+	cfgPath := filepath.Join(dir, "config.ovpn")
+	logPath := filepath.Join(dir, "openvpn.log")
+	pidPath := filepath.Join(dir, "openvpn.pid")
+	authPath := filepath.Join(dir, "openvpn.auth")
+	statusPath := filepath.Join(dir, "openvpn.status")
+	currentFile = cfgPath
+	currentLogPath = logPath
+	currentPIDPath = pidPath
+	currentAuthPath = authPath
+	currentStatusPath = statusPath
 	currentPID = 0
+	stateMu.Unlock()
 
 	logEvent("info", "Requesting administrator privileges")
 	if err := ensureElevation(); err != nil {
 		logEvent("error", fmt.Sprintf("Administrator authorization failed · %v", err))
+		cleanupFiles()
 		return 0, err
+	}
+	if isCancelled(ch) {
+		cleanupFiles()
+		return 0, ErrCancelConnect
 	}
 	if runtime.GOOS != "linux" || os.Getuid() == 0 {
 		logEvent("info", "Preparing Game API host routing")
 		if err := ensureGameAPIHosts(); err != nil {
 			logEvent("error", fmt.Sprintf("Game API host preparation failed · %v", err))
+			cleanupFiles()
 			return 0, err
 		}
 	} else {
 		logEvent("info", "Game API host routing will be applied in the single elevated launch")
 	}
+	if isCancelled(ch) {
+		cleanupFiles()
+		return 0, ErrCancelConnect
+	}
 
 	sanitized := sanitizeConfig(ovpnConfig)
-	if err := os.WriteFile(currentFile, sanitized, 0600); err != nil {
+	if err := os.WriteFile(cfgPath, sanitized, 0600); err != nil {
+		cleanupFiles()
 		return 0, fmt.Errorf("failed to write OVPN config: %w", err)
 	}
 
 	args := []string{
-		"--config", currentFile,
+		"--config", cfgPath,
 		"--verb", "4",
-		"--status", currentStatusPath, "2",
+		"--status", statusPath, "2",
 		"--route-nopull",
 		"--route", gameAPIHostname,
 	}
@@ -90,17 +129,24 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 		)
 	}
 	if needsAuth(ovpnConfig) {
-		if err := os.WriteFile(currentAuthPath, []byte("vpn\nvpn\n"), 0600); err != nil {
+		if err := os.WriteFile(authPath, []byte("vpn\nvpn\n"), 0600); err != nil {
+			cleanupFiles()
 			return 0, fmt.Errorf("failed to write auth file: %w", err)
 		}
-		args = append(args, "--auth-user-pass", currentAuthPath)
+		args = append(args, "--auth-user-pass", authPath)
 	}
 
-	logFile, err := os.OpenFile(currentLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
+		cleanupFiles()
 		return 0, fmt.Errorf("failed to open log file: %w", err)
 	}
 	defer logFile.Close()
+
+	if isCancelled(ch) {
+		cleanupFiles()
+		return 0, ErrCancelConnect
+	}
 
 	logEvent("info", "Starting OpenVPN process")
 	if err := startOpenVPN(args, logFile); err != nil {
@@ -108,21 +154,40 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 		cleanupFiles()
 		return 0, err
 	}
-	logEvent("info", fmt.Sprintf("OpenVPN process started · PID %d", currentPID))
+	if isCancelled(ch) {
+		killCurrentProcess()
+		cleanupFiles()
+		return 0, ErrCancelConnect
+	}
 
-	_ = os.WriteFile(currentPIDPath, []byte(strconv.Itoa(currentPID)), 0644)
-	return currentPID, nil
+	stateMu.Lock()
+	pid := currentPID
+	stateMu.Unlock()
+	logEvent("info", fmt.Sprintf("OpenVPN process started · PID %d", pid))
+
+	_ = os.WriteFile(pidPath, []byte(strconv.Itoa(pid)), 0644)
+	return pid, nil
 }
 
 func Cancel() {
+	stateMu.Lock()
 	if cancelCh != nil {
 		close(cancelCh)
+		cancelCh = nil
 	}
+	stateMu.Unlock()
 	killCurrentProcess()
 	cleanupFiles()
 }
 
 func WaitForTunnel() (string, error) {
+	stateMu.Lock()
+	ch := cancelCh
+	stateMu.Unlock()
+	if ch == nil {
+		return "", ErrCancelConnect
+	}
+
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -130,7 +195,7 @@ func WaitForTunnel() (string, error) {
 
 	for {
 		select {
-		case <-cancelCh:
+		case <-ch:
 			return "", ErrCancelConnect
 
 		case <-deadline:
@@ -166,23 +231,26 @@ func WaitForTunnel() (string, error) {
 
 func Disconnect() error {
 	logEvent("info", "Stopping OpenVPN process")
-	killCurrentProcess()
-	cleanupFiles()
+	Cancel()
 	return nil
 }
 
 func prepareTempDir() error {
-	var err error
-	tempDir, err = os.MkdirTemp("", "umajpvpn-*")
+	dir, err := os.MkdirTemp("", "umajpvpn-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp directory: %w", err)
 	}
+	stateMu.Lock()
+	tempDir = dir
+	stateMu.Unlock()
 	return nil
 }
 
 func cleanupFiles() {
-	if tempDir != "" && !skipCleanup {
-		_ = os.RemoveAll(tempDir)
+	stateMu.Lock()
+	dir := tempDir
+	skip := skipCleanup
+	if !skip {
 		tempDir = ""
 	}
 	currentFile = ""
@@ -194,23 +262,25 @@ func cleanupFiles() {
 	currentHelperPID = 0
 	currentCmd = nil
 	skipCleanup = false
+	stateMu.Unlock()
+
+	if dir != "" && !skip {
+		_ = os.RemoveAll(dir)
+	}
 }
 
 func needsAuth(ovpnConfig []byte) bool {
-	return strings.Contains(string(ovpnConfig), "auth-user-pass")
-}
-
-func sanitizeName(name string) string {
-	var b strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			b.WriteRune(r)
+	for _, line := range strings.Split(string(ovpnConfig), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 1 && strings.EqualFold(fields[0], "auth-user-pass") {
+			return true
 		}
 	}
-	if b.Len() == 0 {
-		return "vpn"
-	}
-	return b.String()
+	return false
 }
 
 func logError() error {
@@ -258,14 +328,42 @@ func lastLogLine() string {
 }
 
 func readLogLines() []string {
-	if currentLogPath == "" {
+	stateMu.Lock()
+	logPath := currentLogPath
+	stateMu.Unlock()
+	if logPath == "" {
 		return nil
 	}
-	data, err := os.ReadFile(currentLogPath)
+	return readTailLines(logPath, maxLogTailBytes)
+}
+
+func readTailLines(path string, maxBytes int64) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	truncated := info.Size() > maxBytes
+	if truncated {
+		if _, err := f.Seek(-maxBytes, io.SeekEnd); err != nil {
+			return nil
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes))
 	if err != nil {
 		return nil
 	}
 	clean := strings.ReplaceAll(string(data), "\x00", "\n")
+	if truncated {
+		if idx := strings.IndexByte(clean, '\n'); idx >= 0 {
+			clean = clean[idx+1:]
+		}
+	}
 	return strings.Split(clean, "\n")
 }
 

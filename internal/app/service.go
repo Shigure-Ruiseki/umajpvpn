@@ -46,7 +46,9 @@ type Service struct {
 	servers    []vpngate.Server
 	favorites  *favstore.Store
 	status     ConnectionStatus
-	connecting bool
+	connecting      bool
+	connectAttempt  uint64
+	launchingAttempt uint64
 }
 
 func NewService() (*Service, error) {
@@ -168,6 +170,8 @@ func (s *Service) Connect(ip string) error {
 		s.mu.Unlock()
 		return errors.New("select a server from the refreshed server list")
 	}
+	s.connectAttempt++
+	attempt := s.connectAttempt
 	hadActive := s.connecting || s.status.State == "connected"
 	s.connecting = true
 	s.status = ConnectionStatus{State: "connecting", Server: selected.HostName}
@@ -183,13 +187,36 @@ func (s *Service) Connect(ip string) error {
 
 		config, err := vpngate.FetchServerConfig(server.IP)
 		if err == nil {
-			_, err = connect.Connect(server.HostName, config)
-			// Connect writes the config to its protected temporary file and does
-			// not retain the input slice after returning.
-			for i := range config {
-				config[i] = 0
+			// Keep the config lifetime short, including when this attempt was
+			// cancelled while its feed request was in flight.
+			defer func() {
+				for i := range config {
+					config[i] = 0
+				}
+			}()
+
+			s.mu.Lock()
+			if attempt != s.connectAttempt || !s.connecting {
+				s.mu.Unlock()
+				return
 			}
-			config = nil
+			s.launchingAttempt = attempt
+			s.mu.Unlock()
+
+			_, err = connect.Connect(server.HostName, config)
+
+			s.mu.Lock()
+			cancelled := attempt != s.connectAttempt || !s.connecting
+			if s.launchingAttempt == attempt {
+				s.launchingAttempt = 0
+			}
+			s.mu.Unlock()
+			if cancelled {
+				if err == nil {
+					connect.Cancel()
+				}
+				return
+			}
 		}
 		if err == nil {
 			var assignedIP string
@@ -230,11 +257,19 @@ func (s *Service) Disconnect() error {
 		s.mu.Unlock()
 		return nil
 	}
+	wasConnected := s.status.State == "connected"
+	launchInProgress := s.launchingAttempt == s.connectAttempt && s.launchingAttempt != 0
+	s.connectAttempt++ // invalidate any config fetch that has not launched yet
 	s.status = ConnectionStatus{State: "disconnecting"}
 	s.mu.Unlock()
 	s.emit("vpn:status", s.GetConnectionStatus())
 
-	connect.Cancel()
+	// A config fetch has no OpenVPN process to cancel. If Connect is currently
+	// launching, its goroutine observes the invalidated attempt and cancels as
+	// soon as the launch call returns.
+	if wasConnected && !launchInProgress {
+		connect.Cancel()
+	}
 	s.mu.Lock()
 	s.connecting = false
 	s.status = ConnectionStatus{State: "disconnected"}

@@ -98,6 +98,10 @@ jobs:
         run: |
           sh -n install.sh
           sh install.sh --help >/dev/null
+          if sh install.sh --format unsupported >/dev/null 2>&1; then
+            echo "::error::install.sh accepted an unsupported format"
+            exit 1
+          fi
       - name: Check patch whitespace
         run: git diff --check
 

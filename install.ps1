@@ -12,7 +12,7 @@ $Repository = 'Shigure-Ruiseki/umajpvpn'
 $ApiBase = "https://api.github.com/repos/$Repository"
 
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
-    throw 'Windows ARM64 is not supported by the current release packages.'
+    $Architecture = 'arm64'
 } elseif ([Environment]::Is64BitOperatingSystem) {
     $Architecture = 'amd64'
 } else {

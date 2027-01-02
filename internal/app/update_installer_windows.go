@@ -3,44 +3,36 @@
 package app
 
 import (
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/windows/registry"
 )
 
-func isPackageManagedInstall() (bool, error) {
-	executable, err := os.Executable()
+func managedInstallFormat() (string, error) {
+	root, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall`, registry.READ)
 	if err != nil {
-		return false, err
+		if err == registry.ErrNotExist {
+			return "", nil
+		}
+		return "", err
 	}
-	localAppData := os.Getenv("LOCALAPPDATA")
-	if localAppData == "" {
-		return false, nil
-	}
-	installRoot := filepath.Join(localAppData, "UmaJPVPN")
-	rel, err := filepath.Rel(installRoot, executable)
+	defer root.Close()
+	keys, err := root.ReadSubKeyNames(-1)
 	if err != nil {
-		return false, nil
+		return "", err
 	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel), nil
+	for _, name := range keys {
+		key, err := registry.OpenKey(root, name, registry.READ)
+		if err != nil {
+			continue
+		}
+		displayName, _, valueErr := key.GetStringValue("DisplayName")
+		key.Close()
+		if valueErr == nil && strings.EqualFold(displayName, "UmaJPVPN") {
+			return "windows", nil
+		}
+	}
+	return "", nil
 }
 
-func packageAssetName(tag string) string {
-	return fmt.Sprintf("umajpvpn-%s-windows-%s.msi", tag, goArchitecture())
-}
-
-func installSystemPackage(packagePath string) error {
-	// The UmaJPVPN MSI is per-user (LocalAppData), so it does not require UAC.
-	cmd := exec.Command("msiexec.exe", "/i", packagePath, "/passive", "/norestart")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	err := cmd.Run()
-	if err == nil {
-		return nil
-	}
-	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 3010 {
-		return nil
-	}
-	return fmt.Errorf("Windows Installer failed: %w", err)
-}
+func scriptPlatform() string { return "windows" }

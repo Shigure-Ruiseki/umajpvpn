@@ -1,10 +1,10 @@
 # Installation and updates
 
-UmaJPVPN follows the SRearHub distribution model: platform install scripts for first-time installation, Wails v3's updater for portable builds, and native installers for managed Windows/macOS installations.
+UmaJPVPN currently publishes Linux and Windows release packages. The in-app updater uses a hybrid strategy: Wails v3 updates portable installations, while the platform installer scripts update package-managed installations.
 
-## Install scripts
+## First-time installation
 
-Linux and macOS:
+Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.sh | sh
@@ -16,31 +16,30 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.ps1 | iex
 ```
 
-For a pinned Windows version, download the script and run `.\install.ps1 -Version 1.2.3`.
+To install a pinned Windows version, download the script and run `.\install.ps1 -Version 1.2.3`. The Linux script accepts `--version 1.2.3`.
 
-Both scripts support an explicit release version. Linux selects the architecture-matched DEB, RPM or Arch package based on `apt-get`, `dnf`/`zypper`/`yum`, or `pacman`; unsupported distributions fall back to a user-local AppImage. macOS installs the architecture-matched PKG. Windows installs the per-user MSI under LocalAppData. Every script verifies the selected asset against `SHA256SUMS.txt` before installation.
+On Linux, the script selects the architecture-matched DEB, RPM or Arch package based on the available package manager. Unsupported distributions fall back to a user-local AppImage. Windows installs the architecture-matched per-user MSI under LocalAppData. Both scripts verify the selected asset against `SHA256SUMS.txt` before installation.
 
 ## In-app updates
 
 Release builds receive `-X main.version=<version>` from the release workflow. Development builds use a non-SemVer version and keep automatic updates disabled.
 
-- Linux DEB/RPM/Arch installation: the app identifies which package manager owns the running executable and installs the matching package through Polkit (`pkexec`).
-- Linux AppImage: Wails updater replaces the AppImage selected by `$APPIMAGE`.
-- Linux portable binary: Wails updater installs the single-binary `*-updater.tar.gz` payload.
-- Windows portable build: Wails updater installs the single-executable `*-updater.zip` payload.
-- macOS portable app: Wails updater replaces the `.app` bundle from `*-updater.tar.gz`.
-- Windows MSI installation: the app detects its per-user `LocalAppData/UmaJPVPN` location and downloads the matching MSI.
-- macOS PKG installation: the app detects the `com.shigure.umajpvpn` installer receipt and downloads the matching PKG.
+The updater first identifies the installation type:
 
-Native installer updates are staged in the OS temporary directory, SHA-256 verified, then passed to Windows Installer or macOS Installer. The Linux AppImage/portable flows use the Wails updater. Release assets are selected by platform and architecture; the updater archives contain exactly one top-level payload so Wails can safely stage it.
+- **Linux DEB/RPM/Arch:** checks whether `dpkg-query`, `rpm` or `pacman` owns the running executable. It then downloads `install.sh` from the exact release tag and passes the detected format (`deb`, `rpm` or `archlinux`). The script verifies the package checksum and invokes the corresponding package manager through Polkit (`pkexec`) or `sudo`.
+- **Linux AppImage:** Wails updater replaces the AppImage selected by `$APPIMAGE`.
+- **Linux portable binary:** Wails updater installs the single-binary `*-updater.tar.gz` payload.
+- **Windows MSI:** detects the per-user UmaJPVPN uninstall entry and downloads `install.ps1` from the exact release tag. The script verifies the matching MSI and runs Windows Installer without requiring elevation.
+- **Windows portable binary:** Wails updater installs the single-executable `*-updater.zip` payload.
+
+The updater does not silently fall back to a different strategy when an update fails. Flatpak and Snap installations are not currently supported by the in-app updater. macOS is not part of the current release build or updater support.
 
 ## Release artifacts
 
-| Platform | First-install asset | Wails updater payload |
+| Platform | First-install asset | In-app update path |
 | --- | --- | --- |
-| Linux | `umajpvpn-v<version>-linux-<arch>.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage`, or `.tar.gz` | Package manager update for managed packages; AppImage itself or `*-linux-<arch>-updater.tar.gz` for portable binaries |
-| Windows | `umajpvpn-v<version>-windows-amd64.msi` | `*-windows-amd64-updater.zip` |
-| macOS | `umajpvpn-v<version>-macos-<arch>.pkg` | `*-macos-<arch>-updater.tar.gz` |
+| Linux | `umajpvpn-v<version>-linux-<arch>.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage` or portable `.tar.gz` | DEB/RPM/Arch: `install.sh`; AppImage: replace in place; portable: `*-updater.tar.gz` |
+| Windows | `umajpvpn-v<version>-windows-<arch>.msi` | MSI: `install.ps1`; portable: `*-updater.zip` |
 
 All release assets are listed in `SHA256SUMS.txt`.
 

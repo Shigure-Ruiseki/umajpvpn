@@ -17,7 +17,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import {
   Table,
@@ -228,7 +227,6 @@ function App() {
   }
 
   const connected = status.state === "connected";
-  const busy = ["connecting", "disconnecting"].includes(status.state);
 
   return (
     <main className="dark h-dvh overflow-hidden bg-background text-foreground">

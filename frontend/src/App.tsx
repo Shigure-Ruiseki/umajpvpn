@@ -10,12 +10,16 @@ import {
   Terminal,
   Trash2,
   PlugZap,
+  Search,
   Settings,
   ShieldCheck,
   WifiOff,
+  Zap,
+  RefreshCw,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -54,10 +58,12 @@ type LogEntry = { id: number; time: string; level: "info" | "success" | "error";
 function App() {
   const [servers, setServers] = useState<Server[]>([]);
   const [status, setStatus] = useState<Status>({ state: "disconnected" });
+  const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("speed");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [autoConnecting, setAutoConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [version, setVersion] = useState("...");
@@ -65,6 +71,7 @@ function App() {
   const [updateMessage, setUpdateMessage] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [minimizeOnClose, setMinimizeOnCloseState] = useState(true);
+  const quickConnectCancelRef = useRef<(() => void) | null>(null);
   const windowMinimizedRef = useRef(false);
   const pendingLogsRef = useRef<LogEntry[]>([]);
   const latestStatusRef = useRef<Status | null>(null);
@@ -141,7 +148,14 @@ function App() {
     };
   }, [refresh]);
 
-  const visibleServers = useMemo(() => [...servers].sort((a, b) => (a[sortKey] - b[sortKey]) * (sortDirection === "asc" ? 1 : -1)), [servers, sortKey, sortDirection]);
+  const visibleServers = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return servers
+      .filter((server) =>
+        !needle || [server.hostName, server.ip, server.operator].some((value) => value.toLowerCase().includes(needle)),
+      )
+      .sort((a, b) => (a[sortKey] - b[sortKey]) * (sortDirection === "asc" ? 1 : -1));
+  }, [servers, query, sortKey, sortDirection]);
 
   function appendLog(level: LogEntry["level"], message: string) {
     const entry: LogEntry = {
@@ -179,7 +193,41 @@ function App() {
     return <button className={`inline-flex items-center gap-1.5 transition-colors hover:text-foreground ${active ? "text-foreground" : ""}`} onClick={() => changeSort(sort)}>{label}{active ? sortDirection === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowDownUp className="size-3 opacity-40" />}</button>;
   }
 
+  function stopQuickConnect() {
+    if (quickConnectCancelRef.current) {
+      quickConnectCancelRef.current();
+      quickConnectCancelRef.current = null;
+    }
+  }
+
+  function waitForConnectionResult(ip: string): { promise: Promise<void>; cancel: () => void } {
+    let cancelFn = () => {};
+    const promise = new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let off = () => {};
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        off();
+        clearTimeout(timeout);
+        error ? reject(error) : resolve();
+      };
+      cancelFn = () => finish(new Error("QUICK_CONNECT_CANCELLED"));
+      const timeout = window.setTimeout(() => finish(new Error("Connection attempt timed out")), 35_000);
+      off = Events.On("vpn:status", (event) => {
+        const next = event.data as Status;
+        if (next.state === "connected" && next.ip) finish();
+        else if (next.state === "error") finish(new Error(next.error || `Could not connect to ${ip}`));
+      });
+    });
+    return { promise, cancel: cancelFn };
+  }
+
   async function connectServer(ip: string) {
+    if (autoConnecting) {
+      stopQuickConnect();
+      appendLog("info", "Quick connect cancelled · switching to selected server");
+    }
     const server = servers.find((item) => item.ip === ip);
     setError("");
     appendLog("info", `Connect requested · ${server?.hostName ?? ip} (${ip})`);
@@ -192,7 +240,50 @@ function App() {
     }
   }
 
+  async function quickConnect() {
+    if (autoConnecting || busy || connected) return;
+    const candidates = visibleServers;
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    let cancelCurrentWait = () => {};
+    quickConnectCancelRef.current = () => {
+      cancelled = true;
+      cancelCurrentWait();
+    };
+
+    setAutoConnecting(true);
+    setError("");
+    appendLog("info", `Auto connect started · trying ${candidates.length} Japan VPN servers`);
+    try {
+      for (let index = 0; index < candidates.length; index++) {
+        if (cancelled) return;
+        const server = candidates[index];
+        appendLog("info", `Attempt ${index + 1}/${candidates.length} · ${server.hostName} (${server.ip})`);
+        const wait = waitForConnectionResult(server.ip);
+        cancelCurrentWait = wait.cancel;
+        try {
+          await Connect(server.ip);
+          await wait.promise;
+          if (cancelled) return;
+          appendLog("success", `Connected · ${server.hostName}`);
+          return;
+        } catch (cause) {
+          if (cancelled || (cause instanceof Error && cause.message === "QUICK_CONNECT_CANCELLED")) return;
+          const message = cause instanceof Error ? cause.message : String(cause);
+          appendLog("error", `Failed · ${server.hostName} · ${message}`);
+          await Disconnect().catch(() => undefined);
+          if (index === candidates.length - 1) setError(`Unable to connect to any of the ${candidates.length} available servers.`);
+        }
+      }
+    } finally {
+      quickConnectCancelRef.current = null;
+      setAutoConnecting(false);
+    }
+  }
+
   async function disconnect() {
+    stopQuickConnect();
     try {
       appendLog("info", "Disconnect requested");
       await Disconnect();
@@ -227,6 +318,7 @@ function App() {
   }
 
   const connected = status.state === "connected";
+  const busy = ["connecting", "disconnecting"].includes(status.state);
 
   return (
     <main className="dark h-dvh overflow-hidden bg-background text-foreground">
@@ -303,6 +395,28 @@ function App() {
         {updateMessage && <div role="status" className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{updateMessage}</div>}
 
         <section className="flex min-h-0 flex-1 flex-col gap-4">
+          <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-end">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">VPN Gate · Japan</div>
+              <h2 className="mt-1 flex items-center gap-2 text-xl font-semibold tracking-tight">
+                Available servers
+                <Badge variant="secondary" className="tabular-nums">{visibleServers.length}</Badge>
+              </h2>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />
+              </div>
+              <Button size="sm" onClick={() => void quickConnect()} disabled={loading || busy || connected || autoConnecting || visibleServers.length === 0}>
+                <Zap /> {autoConnecting ? "Trying servers…" : "Quick connect"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
+                <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
+              </Button>
+            </div>
+          </div>
+
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="server-list-scroll min-h-0 flex-1 overflow-auto">
               <Table>
@@ -345,7 +459,7 @@ function App() {
                   {visibleServers.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={5} className="h-28 text-center text-sm text-muted-foreground">
-                        {loading ? "Loading Japan VPN Gate relays…" : "No servers found. Try changing your search."}
+                        {loading ? "Loading Japan VPN Gate relays…" : query.trim() ? "No matching servers. Try changing your search." : "No servers available. Refresh to try again."}
                       </TableCell>
                     </TableRow>
                   )}

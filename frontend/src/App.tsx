@@ -13,6 +13,7 @@ import {
   PlugZap,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   WifiOff,
   Zap,
@@ -34,7 +35,9 @@ import {
   Connect,
   Disconnect,
   GetConnectionStatus,
+  GetPreferences,
   RefreshServers,
+  SetMinimizeOnClose,
 } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
 import { CheckForUpdates, GetVersion } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
 
@@ -67,6 +70,8 @@ function App() {
   const [version, setVersion] = useState("...");
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [minimizeOnClose, setMinimizeOnCloseState] = useState(true);
   const quickConnectCancelRef = useRef<(() => void) | null>(null);
   const windowMinimizedRef = useRef(false);
   const pendingLogsRef = useRef<LogEntry[]>([]);
@@ -95,6 +100,9 @@ function App() {
   useEffect(() => {
     void refresh();
     void GetVersion().then(setVersion).catch(() => setVersion("unknown"));
+    void GetPreferences()
+      .then((preferences) => setMinimizeOnCloseState(preferences.minimizeOnClose))
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
     const offLog = Events.On("vpn:log", (event) => {
       const entry = event.data as { level?: LogEntry["level"]; message?: string };
       if (entry.message) appendLog(entry.level === "error" || entry.level === "success" ? entry.level : "info", entry.message);
@@ -289,6 +297,17 @@ function App() {
     }
   }
 
+  async function updateMinimizeOnClose(enabled: boolean) {
+    const previous = minimizeOnClose;
+    setMinimizeOnCloseState(enabled);
+    try {
+      await SetMinimizeOnClose(enabled);
+    } catch (cause) {
+      setMinimizeOnCloseState(previous);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   async function checkForUpdates() {
     setCheckingUpdates(true);
     setUpdateMessage("");
@@ -307,6 +326,37 @@ function App() {
   return (
     <main className="dark h-dvh overflow-hidden bg-background text-foreground">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-col overflow-hidden px-5 py-5 sm:px-8 lg:px-12">
+        {settingsOpen && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSettingsOpen(false);
+          }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="settings-title" className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 id="settings-title" className="text-lg font-semibold">Settings</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Application behavior</p>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(false)}>Close</Button>
+              </div>
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">Minimize to tray on close</div>
+                  <p className="mt-1 text-xs text-muted-foreground">Keep UmaJPVPN and the VPN connection running when you close this window. Use Quit from the tray menu to exit completely.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={minimizeOnClose}
+                  aria-label="Minimize to tray on close"
+                  onClick={() => void updateMinimizeOnClose(!minimizeOnClose)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${minimizeOnClose ? "bg-primary" : "bg-muted"}`}
+                >
+                  <span className={`inline-block size-4 rounded-full bg-white transition-transform ${minimizeOnClose ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
           <div className="flex items-center gap-3">
             <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
@@ -321,6 +371,9 @@ function App() {
             <Badge variant="outline" className="hidden h-8 gap-2 border-emerald-900/70 bg-emerald-950/40 px-3 text-emerald-400 sm:inline-flex">
               <span className="size-1.5 rounded-full bg-emerald-400" /> Engine ready
             </Badge>
+            <Button variant="outline" size="icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings">
+              <Settings />
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdates}>
               <Download className={checkingUpdates ? "animate-spin" : ""} />
               {checkingUpdates ? "Checking…" : "Check updates"}

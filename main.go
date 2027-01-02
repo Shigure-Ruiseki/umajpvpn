@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/shigure-ruiseki/umajpvpn/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/icons"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	githubprovider "github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 	"golang.org/x/mod/semver"
@@ -17,6 +19,9 @@ import (
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+//go:embed packaging/linux/umajpvpn.png
+var trayIcon []byte
 
 // version is injected by release builds. Development builds intentionally disable updates.
 var version = "0.0.0-dev"
@@ -75,6 +80,29 @@ func main() {
 	window.OnWindowEvent(events.Common.WindowUnMinimise, func(_ *application.WindowEvent) {
 		desktop.Event.Emit("app:window-state", false)
 	})
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !service.GetPreferences().MinimizeOnClose {
+			return
+		}
+		window.Hide()
+		event.Cancel()
+	})
+
+	tray := desktop.SystemTray.New()
+	tray.SetIcon(trayIcon)
+	tray.SetTooltip("UmaJPVPN")
+	if runtime.GOOS == "darwin" {
+		tray.SetTemplateIcon(icons.SystrayMacTemplate)
+	}
+	trayMenu := desktop.Menu.New()
+	trayMenu.Add("Show UmaJPVPN").OnClick(func(_ *application.Context) {
+		tray.ShowWindow()
+	})
+	trayMenu.AddSeparator()
+	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {
+		desktop.Quit()
+	})
+	tray.AttachWindow(window).WindowOffset(5).SetMenu(trayMenu)
 
 	if err := desktop.Run(); err != nil {
 		slog.Error("UmaJPVPN exited with error", "error", err)

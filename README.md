@@ -91,6 +91,8 @@ The release checksum file detects download corruption, but it is not an independ
 
 Only `api.games.umamusume.jp` is routed through the VPN. Other traffic continues to use the system's normal network route. OpenVPN must be installed and the application must be allowed to request the required system privileges.
 
+By default, closing the main window hides UmaJPVPN in the system tray so the VPN can keep running. Click the tray icon to reopen the window, or use the tray menu's **Quit** command to exit completely. This behavior can be disabled in **Settings → Minimize to tray on close**; with the option disabled, closing the window exits the application and shuts down the VPN service.
+
 ## License
 
 MIT

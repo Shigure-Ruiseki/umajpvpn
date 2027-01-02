@@ -71,6 +71,11 @@ func main() {
 		Width:  1180,
 		Height: 780,
 		URL:    "/",
+		// Experimental: disable WebKit hardware acceleration on Linux to
+		// measure whether the GPU-backed renderer materially affects idle RSS.
+		Linux: application.LinuxWindow{
+			WebviewGpuPolicy: application.WebviewGpuPolicyNever,
+		},
 	})
 	// Keep the VPN backend alive while allowing the frontend to stop producing
 	// unnecessary React updates when the native window is minimised.

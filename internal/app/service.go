@@ -156,10 +156,6 @@ func (s *Service) GetConnectionStatus() ConnectionStatus {
 // this service only coordinates desktop commands and publishes lifecycle events.
 func (s *Service) Connect(ip string) error {
 	s.mu.Lock()
-	if s.connecting || s.status.State == "connected" {
-		s.mu.Unlock()
-		return errors.New("a VPN connection is already active")
-	}
 	var selected *vpngate.Server
 	for i := range s.servers {
 		if s.servers[i].IP == ip {
@@ -172,9 +168,14 @@ func (s *Service) Connect(ip string) error {
 		s.mu.Unlock()
 		return errors.New("select a server from the refreshed server list")
 	}
+	hadActive := s.connecting || s.status.State == "connected"
 	s.connecting = true
 	s.status = ConnectionStatus{State: "connecting", Server: selected.HostName}
 	s.mu.Unlock()
+	if hadActive {
+		s.emit("vpn:log", map[string]string{"level": "info", "message": "Ending previous VPN connection before connecting to the new relay"})
+		connect.Cancel()
+	}
 	s.emit("vpn:status", s.GetConnectionStatus())
 
 	go func(server vpngate.Server) {

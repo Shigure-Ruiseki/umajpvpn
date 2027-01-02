@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
@@ -42,11 +44,53 @@ func openvpnCmd(args []string) *exec.Cmd {
 	}
 	if runtime.GOOS == "linux" {
 		if binary, err := exec.LookPath("openvpn"); err == nil {
+			if scriptPath, err := writeLinuxConnectScript(binary, args); err == nil {
+				return exec.Command("pkexec", "/bin/sh", scriptPath)
+			}
 			return exec.Command("pkexec", append([]string{binary}, args...)...)
 		}
 	}
 	full := append([]string{"openvpn"}, args...)
 	return exec.Command("sudo", full...)
+}
+
+func writeLinuxConnectScript(openvpnBinary string, args []string) (string, error) {
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	b.WriteString("set -e\n")
+	// Terminate any previous umajpvpn OpenVPN processes before starting the new one.
+	b.WriteString("pkill -TERM -f 'openvpn.*umajpvpn-' 2>/dev/null || true\n")
+	b.WriteString("i=0\n")
+	b.WriteString("while [ \"$i\" -lt 20 ] && pgrep -f 'openvpn.*umajpvpn-' >/dev/null 2>&1; do\n")
+	b.WriteString("  sleep 0.1\n")
+	b.WriteString("  i=$((i + 1))\n")
+	b.WriteString("done\n")
+	b.WriteString("pkill -KILL -f 'openvpn.*umajpvpn-' 2>/dev/null || true\n")
+	if hostsTmp, needsUpdate, err := prepareGameAPIHostsFile(); err == nil && needsUpdate {
+		b.WriteString(fmt.Sprintf("install -m 0644 %s /etc/hosts\n", shellQuote(hostsTmp)))
+		b.WriteString(fmt.Sprintf("rm -f %s\n", shellQuote(hostsTmp)))
+	}
+	b.WriteString("exec ")
+	b.WriteString(shellQuote(openvpnBinary))
+	for _, arg := range args {
+		b.WriteByte(' ')
+		b.WriteString(shellQuote(arg))
+	}
+	b.WriteByte('\n')
+
+	dir := tempDir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	scriptPath := filepath.Join(dir, "connect.sh")
+	if err := os.WriteFile(scriptPath, []byte(b.String()), 0700); err != nil {
+		return "", err
+	}
+	return scriptPath, nil
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 func ensureElevation() error {

@@ -220,6 +220,10 @@ func (s *Service) Connect(ip string) error {
 			s.mu.Unlock()
 
 			_, err = connect.Connect(server.HostName, config)
+			for i := range config {
+				config[i] = 0
+			}
+			config = nil
 
 			s.mu.Lock()
 			cancelled := attempt != s.connectAttempt || !s.connecting

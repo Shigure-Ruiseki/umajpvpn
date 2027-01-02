@@ -37,7 +37,7 @@ import {
   RefreshServers,
   SetMinimizeOnClose,
 } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
-import { CheckForUpdates } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
+import { CheckForUpdates, GetVersion } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
 
 type Server = {
   hostName: string;
@@ -56,6 +56,7 @@ type LogEntry = { id: number; time: string; level: "info" | "success" | "error";
 
 function App() {
   const [servers, setServers] = useState<Server[]>([]);
+  const [appVersion, setAppVersion] = useState("dev");
   const [status, setStatus] = useState<Status>({ state: "disconnected" });
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("speed");
@@ -96,6 +97,7 @@ function App() {
 
   useEffect(() => {
     void refresh();
+    void GetVersion().then(setAppVersion).catch(() => {});
     void GetPreferences()
       .then((preferences) => setMinimizeOnCloseState(preferences.minimizeOnClose))
       .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
@@ -465,7 +467,7 @@ function App() {
           )}
           <Separator className="mb-4" />
           <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> {servers.length} Japan relays loaded</span>
+            <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> v{appVersion} <span aria-hidden="true">·</span> {servers.length} Japan relays loaded</span>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => setSettingsOpen(true)}>
                 <Settings className="size-3.5" /> Settings

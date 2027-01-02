@@ -84,7 +84,6 @@ if [ -n "$FORMAT_OVERRIDE" ]; then
       command -v pacman >/dev/null 2>&1 || { echo "error: pacman is required for Arch updates" >&2; exit 1; }
       FORMAT=archlinux
       ;;
-    Darwin:macos) FORMAT=macos ;;
     *) echo "error: format $FORMAT_OVERRIDE is not supported on $OS" >&2; exit 2 ;;
   esac
 fi
@@ -137,16 +136,7 @@ run_privileged() {
 echo "Installing UmaJPVPN ${VERSION} (${FORMAT}, ${ARCH})..."
 case "$FORMAT" in
   macos)
-    if [ "$(id -u)" -eq 0 ]; then
-      installer -pkg "$TMP_DIR/$ASSET" -target /
-    else
-      osascript - "$TMP_DIR/$ASSET" <<'APPLESCRIPT'
-on run argv
-  set packagePath to quoted form of (item 1 of argv)
-  do shell script "/usr/sbin/installer -pkg " & packagePath & " -target /" with administrator privileges
-end run
-APPLESCRIPT
-    fi
+    if [ "$(id -u)" -eq 0 ]; then installer -pkg "$TMP_DIR/$ASSET" -target /; else sudo installer -pkg "$TMP_DIR/$ASSET" -target /; fi
     ;;
   archlinux) run_privileged pacman -U --noconfirm "$TMP_DIR/$ASSET" ;;
   deb) run_privileged apt-get install -y "$TMP_DIR/$ASSET" ;;

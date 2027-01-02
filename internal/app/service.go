@@ -152,8 +152,8 @@ func (s *Service) GetConnectionStatus() ConnectionStatus {
 	return s.status
 }
 
-// Connect starts OpenVPN asynchronously. The engine remains in internal/connect;
-// this service only coordinates desktop commands and publishes lifecycle events.
+// Connect starts OpenVPN asynchronously. Only the selected relay's config is
+// downloaded and kept in memory for the duration of the launch operation.
 func (s *Service) Connect(ip string) error {
 	s.mu.Lock()
 	var selected *vpngate.Server
@@ -180,7 +180,17 @@ func (s *Service) Connect(ip string) error {
 
 	go func(server vpngate.Server) {
 		s.emit("vpn:log", map[string]string{"level": "info", "message": fmt.Sprintf("Connecting to relay · %s (%s)", server.HostName, server.IP)})
-		_, err := connect.Connect(server.HostName, server.OvpnConfig)
+
+		config, err := vpngate.FetchServerConfig(server.IP)
+		if err == nil {
+			_, err = connect.Connect(server.HostName, config)
+			// Connect writes the config to its protected temporary file and does
+			// not retain the input slice after returning.
+			for i := range config {
+				config[i] = 0
+			}
+			config = nil
+		}
 		if err == nil {
 			var assignedIP string
 			assignedIP, err = connect.WaitForTunnel()

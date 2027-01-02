@@ -77,7 +77,7 @@ The scripts support `--version` / `-Version` to install a specific release and v
 
 ## Application updates
 
-Release builds enable the Wails v3 GitHub Releases updater. Portable builds and Linux AppImages use the native Wails update flow with dedicated single-payload archives. Windows MSI and macOS PKG installations use their native installers after checking the latest release and verifying its SHA-256 checksum. Development builds intentionally disable automatic updates.
+Release builds use a hybrid updater. Wails v3 handles portable binaries and Linux AppImages through dedicated single-payload release assets. Package-managed Linux installations (DEB, RPM and Arch), Windows MSI installations, and macOS PKG installations download and execute the matching installer script from the exact release tag (`install.sh` or `install.ps1`). The scripts select the package matching the detected installation format, verify its SHA-256 checksum, and invoke the native installer. Development builds intentionally disable automatic updates.
 
 The release checksum file detects download corruption, but it is not an independent publisher signature. A compromised GitHub release could replace both an asset and its checksum; cryptographic release signing can be added separately.
 

@@ -3,8 +3,6 @@
 package app
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,76 +35,23 @@ func currentLinuxPackageManager() (linuxPackageManager, error) {
 	return linuxPM, linuxPMErr
 }
 
-func isPackageManagedInstall() (bool, error) {
+// managedInstallFormat returns an explicit script format only when a native
+// package database owns the running executable. Otherwise Wails handles updates.
+func managedInstallFormat() (string, error) {
 	manager, err := currentLinuxPackageManager()
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return manager != "", nil
-}
-
-func packageAssetName(tag string) string {
-	manager, err := currentLinuxPackageManager()
-	if err != nil {
-		return ""
-	}
-	return linuxPackageAssetName(tag, goArchitecture(), manager)
-}
-
-func linuxPackageAssetName(tag, arch string, manager linuxPackageManager) string {
-	extension := ""
 	switch manager {
 	case linuxAPT:
-		extension = "deb"
+		return "deb", nil
 	case linuxRPM:
-		extension = "rpm"
+		return "rpm", nil
 	case linuxPacman:
-		extension = "pkg.tar.zst"
+		return "archlinux", nil
 	default:
-		return ""
+		return "", nil
 	}
-	return fmt.Sprintf("umajpvpn-%s-linux-%s.%s", tag, arch, extension)
-}
-
-func installSystemPackage(packagePath string) error {
-	if _, err := exec.LookPath("pkexec"); err != nil {
-		return errors.New("Polkit pkexec is required to update a system-installed Linux package")
-	}
-	manager, err := currentLinuxPackageManager()
-	if err != nil {
-		return err
-	}
-	var command string
-	var args []string
-	switch manager {
-	case linuxAPT:
-		command, args = "apt-get", []string{"install", "-y", packagePath}
-	case linuxRPM:
-		switch {
-		case commandExists("dnf"):
-			command, args = "dnf", []string{"install", "-y", packagePath}
-		case commandExists("zypper"):
-			command, args = "zypper", []string{"--non-interactive", "install", packagePath}
-		case commandExists("yum"):
-			command, args = "yum", []string{"localinstall", "-y", packagePath}
-		default:
-			return errors.New("no supported RPM package manager (dnf, zypper, or yum) was found")
-		}
-	case linuxPacman:
-		command, args = "pacman", []string{"-U", "--noconfirm", packagePath}
-	default:
-		return errors.New("could not identify the package manager that owns UmaJPVPN")
-	}
-	binary, err := exec.LookPath(command)
-	if err != nil {
-		return fmt.Errorf("%s is not available: %w", command, err)
-	}
-	cmd := exec.Command("pkexec", append([]string{binary}, args...)...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("Polkit-authorized %s installation failed: %w", command, err)
-	}
-	return nil
 }
 
 func detectLinuxPackageManager(executable string) (string, linuxPackageManager) {
@@ -135,3 +80,5 @@ func commandExists(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
 }
+
+func scriptPlatform() string { return "linux" }

@@ -1,23 +1,24 @@
 package app
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
-func TestChecksumForAsset(t *testing.T) {
-	const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	got, err := checksumForAsset(digest+"  umajpvpn-v1.2.3-windows-amd64.msi\n", "umajpvpn-v1.2.3-windows-amd64.msi")
-	if err != nil {
-		t.Fatal(err)
+func TestSafeReleaseTag(t *testing.T) {
+	tests := []struct {
+		tag  string
+		want bool
+	}{
+		{tag: "v1.2.3", want: true},
+		{tag: "v1.2.3-rc.1", want: true},
+		{tag: "v1.2.3+build.4", want: true},
+		{tag: "", want: false},
+		{tag: "v1.2.3/../../tmp", want: false},
+		{tag: "v1.2.3\\\\payload", want: false},
+		{tag: "v1.2.3\nnext", want: false},
+		{tag: " v1.2.3", want: false},
 	}
-	if got != digest {
-		t.Fatalf("got %q, want %q", got, digest)
-	}
-	if _, err := checksumForAsset(strings.Repeat("0", 64)+"  other.zip\n", "missing.zip"); err == nil {
-		t.Fatal("expected missing checksum error")
-	}
-	if _, err := checksumForAsset("not-a-digest  app.msi\n", "app.msi"); err == nil {
-		t.Fatal("expected invalid digest to be rejected")
+	for _, tt := range tests {
+		if got := safeReleaseTag(tt.tag); got != tt.want {
+			t.Errorf("safeReleaseTag(%q) = %t, want %t", tt.tag, got, tt.want)
+		}
 	}
 }

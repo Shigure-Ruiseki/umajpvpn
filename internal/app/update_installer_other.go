@@ -2,6 +2,5 @@
 
 package app
 
-func isPackageManagedInstall() (bool, error) { return false, nil }
-func packageAssetName(string) string         { return "" }
-func installSystemPackage(string) error      { return nil }
+func managedInstallFormat() (string, error) { return "", nil }
+func scriptPlatform() string                { return "" }

@@ -4,13 +4,14 @@ set -eu
 REPOSITORY="Shigure-Ruiseki/umajpvpn"
 API_BASE="https://api.github.com/repos/${REPOSITORY}"
 VERSION=""
+FORMAT_OVERRIDE=""
 
 usage() {
   cat <<'USAGE'
 Install the latest UmaJPVPN desktop release.
 
 Usage:
-  install.sh [--version VERSION] [--help]
+  install.sh [--version VERSION] [--format FORMAT] [--help]
 
 Examples:
   curl -fsSL https://raw.githubusercontent.com/Shigure-Ruiseki/umajpvpn/main/install.sh | sh
@@ -27,6 +28,11 @@ while [ "$#" -gt 0 ]; do
     --version)
       [ "$#" -ge 2 ] || { echo "error: --version requires a value" >&2; exit 2; }
       VERSION=${2#v}
+      shift 2
+      ;;
+    --format)
+      [ "$#" -ge 2 ] || { echo "error: --format requires a value" >&2; exit 2; }
+      FORMAT_OVERRIDE=$2
       shift 2
       ;;
     --help|-h) usage; exit 0 ;;
@@ -62,6 +68,27 @@ else
   exit 1
 fi
 
+# The application passes an explicit format for package-managed installations.
+# This prevents a machine with multiple package tools from selecting the wrong one.
+if [ -n "$FORMAT_OVERRIDE" ]; then
+  case "$OS:$FORMAT_OVERRIDE" in
+    Linux:deb)
+      command -v apt-get >/dev/null 2>&1 || { echo "error: apt-get is required for deb updates" >&2; exit 1; }
+      FORMAT=deb
+      ;;
+    Linux:rpm)
+      command -v dnf >/dev/null 2>&1 || command -v zypper >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || { echo "error: no supported RPM package manager found" >&2; exit 1; }
+      FORMAT=rpm
+      ;;
+    Linux:archlinux)
+      command -v pacman >/dev/null 2>&1 || { echo "error: pacman is required for Arch updates" >&2; exit 1; }
+      FORMAT=archlinux
+      ;;
+    Darwin:macos) FORMAT=macos ;;
+    *) echo "error: format $FORMAT_OVERRIDE is not supported on $OS" >&2; exit 2 ;;
+  esac
+fi
+
 if [ -n "$VERSION" ]; then
   case "$VERSION" in *[!0-9A-Za-z.+-]*|'') echo "error: invalid version: $VERSION" >&2; exit 2 ;; esac
   RELEASE_URL="${API_BASE}/releases/tags/v${VERSION}"
@@ -95,16 +122,31 @@ fi
 [ "$ACTUAL" = "$EXPECTED" ] || { echo "error: SHA-256 verification failed for $ASSET" >&2; exit 1; }
 
 run_privileged() {
-  if [ "$(id -u)" -eq 0 ]; then "$@"; else
-    command -v sudo >/dev/null 2>&1 || { echo "error: sudo is required to install system packages" >&2; exit 1; }
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec "$@"
+  elif command -v sudo >/dev/null 2>&1; then
     sudo "$@"
+  else
+    echo "error: pkexec or sudo is required to install system packages" >&2
+    exit 1
   fi
 }
 
 echo "Installing UmaJPVPN ${VERSION} (${FORMAT}, ${ARCH})..."
 case "$FORMAT" in
   macos)
-    if [ "$(id -u)" -eq 0 ]; then installer -pkg "$TMP_DIR/$ASSET" -target /; else sudo installer -pkg "$TMP_DIR/$ASSET" -target /; fi
+    if [ "$(id -u)" -eq 0 ]; then
+      installer -pkg "$TMP_DIR/$ASSET" -target /
+    else
+      osascript - "$TMP_DIR/$ASSET" <<'APPLESCRIPT'
+on run argv
+  set packagePath to quoted form of (item 1 of argv)
+  do shell script "/usr/sbin/installer -pkg " & packagePath & " -target /" with administrator privileges
+end run
+APPLESCRIPT
+    fi
     ;;
   archlinux) run_privileged pacman -U --noconfirm "$TMP_DIR/$ASSET" ;;
   deb) run_privileged apt-get install -y "$TMP_DIR/$ASSET" ;;

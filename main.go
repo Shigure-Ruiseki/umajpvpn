@@ -73,8 +73,8 @@ func main() {
 	}
 }
 
-// updaterAssetMatcher selects a single portable payload. Managed MSI/PKG
-// installations are handled by UpdateService through their native installers.
+// updaterAssetMatcher selects a single payload for Wails-managed portable
+// installations. Package-managed installations use the release installer scripts.
 func updaterAssetMatcher(req updater.CheckRequest, assets []githubprovider.ReleaseAsset) int {
 	platform := req.Platform
 	if platform == "darwin" {

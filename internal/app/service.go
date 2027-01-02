@@ -42,10 +42,10 @@ type ConnectionStatus struct {
 }
 
 type Service struct {
-	mu         sync.RWMutex
-	servers    []vpngate.Server
-	favorites  *favstore.Store
-	status     ConnectionStatus
+	mu               sync.RWMutex
+	servers          []vpngate.Server
+	favorites        *favstore.Store
+	status           ConnectionStatus
 	connecting       bool
 	processRunning   bool
 	connectAttempt   uint64
@@ -98,13 +98,20 @@ func (s *Service) ListServers() []Server {
 	servers := append([]vpngate.Server(nil), s.servers...)
 	s.mu.RUnlock()
 
+	favs := s.favorites.GetAll()
+	favSet := make(map[string]struct{}, len(favs))
+	for _, fav := range favs {
+		favSet[fav.IP] = struct{}{}
+	}
+
 	result := make([]Server, 0, len(servers))
 	for _, item := range servers {
+		_, isFav := favSet[item.IP]
 		result = append(result, Server{
 			HostName: item.HostName, IP: item.IP, Ping: item.Ping,
 			Speed: item.Speed, CountryLong: item.CountryLong,
 			CountryShort: item.CountryShort, Sessions: item.Sessions,
-			Operator: item.Operator, Favorite: s.favorites.IsFavorite(item.IP),
+			Operator: item.Operator, Favorite: isFav,
 		})
 	}
 	return result
@@ -266,6 +273,10 @@ func (s *Service) Connect(ip string) error {
 			err = nil
 		}
 		s.mu.Lock()
+		if attempt != s.connectAttempt {
+			s.mu.Unlock()
+			return
+		}
 		s.connecting = false
 		if err != nil {
 			s.status = ConnectionStatus{State: "error", Server: server.HostName, Error: err.Error()}

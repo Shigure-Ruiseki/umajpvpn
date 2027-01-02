@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 )
 
 type linuxPackageManager string
@@ -18,21 +19,37 @@ const (
 	linuxPacman linuxPackageManager = "pacman"
 )
 
+var (
+	linuxPMOnce sync.Once
+	linuxPM     linuxPackageManager
+	linuxPMErr  error
+)
+
+func currentLinuxPackageManager() (linuxPackageManager, error) {
+	linuxPMOnce.Do(func() {
+		executable, err := os.Executable()
+		if err != nil {
+			linuxPMErr = err
+			return
+		}
+		_, linuxPM = detectLinuxPackageManager(executable)
+	})
+	return linuxPM, linuxPMErr
+}
+
 func isPackageManagedInstall() (bool, error) {
-	executable, err := os.Executable()
+	manager, err := currentLinuxPackageManager()
 	if err != nil {
 		return false, err
 	}
-	_, manager := detectLinuxPackageManager(executable)
 	return manager != "", nil
 }
 
 func packageAssetName(tag string) string {
-	executable, err := os.Executable()
+	manager, err := currentLinuxPackageManager()
 	if err != nil {
 		return ""
 	}
-	_, manager := detectLinuxPackageManager(executable)
 	return linuxPackageAssetName(tag, goArchitecture(), manager)
 }
 
@@ -55,11 +72,10 @@ func installSystemPackage(packagePath string) error {
 	if _, err := exec.LookPath("pkexec"); err != nil {
 		return errors.New("Polkit pkexec is required to update a system-installed Linux package")
 	}
-	executable, err := os.Executable()
+	manager, err := currentLinuxPackageManager()
 	if err != nil {
 		return err
 	}
-	_, manager := detectLinuxPackageManager(executable)
 	var command string
 	var args []string
 	switch manager {

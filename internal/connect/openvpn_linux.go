@@ -3,25 +3,32 @@
 package connect
 
 import (
-	"os/exec"
+	"net"
 	"strings"
 )
 
 func findTunnelIP() (string, bool) {
-	out, err := exec.Command("ip", "-o", "-4", "addr", "show").Output()
+	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", false
 	}
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		iface := fields[1]
-		if strings.HasPrefix(iface, "tun") || strings.HasPrefix(iface, "tap") {
-			ip := strings.Split(fields[3], "/")[0]
-			return ip, true
+		if !strings.HasPrefix(iface.Name, "tun") && !strings.HasPrefix(iface.Name, "tap") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			if ipNet, ok := addr.(*net.IPNet); ok {
+				if ip4 := ipNet.IP.To4(); ip4 != nil {
+					return ip4.String(), true
+				}
+			}
 		}
 	}
 	return "", false

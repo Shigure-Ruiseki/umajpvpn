@@ -1,6 +1,7 @@
 package vpngate
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/csv"
 	"fmt"
@@ -11,79 +12,132 @@ import (
 	"time"
 )
 
-const officialAPIURL = "https://www.vpngate.net/api/iphone/"
+const (
+	mirrorTimeout   = 10 * time.Second
+	fallbackTimeout = 30 * time.Second
+	maxCSVSize      = 32 << 20
+)
 
-var httpClient = &http.Client{
-	Timeout: 30 * time.Second,
-}
+const (
+	mirrorAPIURL   = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
+	officialAPIURL = "https://www.vpngate.net/api/iphone/"
+)
 
-// Fetch downloads VPN Gate metadata without decoding or retaining every relay's
-// OpenVPN configuration. The configuration is fetched separately on demand.
+var httpClient = &http.Client{Timeout: fallbackTimeout}
+
+// Fetch downloads lightweight VPN Gate metadata from the mirror first, falling
+// back to the official API. Config payloads are never retained in the cache.
 func Fetch() ([]Server, error) {
-	servers, err := fetchFromURL(officialAPIURL)
-	if err != nil {
-		return nil, fmt.Errorf("official VPN Gate API failed: %w", err)
-	}
-	if len(servers) == 0 {
-		return nil, fmt.Errorf("official VPN Gate API returned no valid servers")
-	}
-
-	return servers, nil
+	return fetchFromSources([]string{mirrorAPIURL, officialAPIURL})
 }
 
-// FetchServerConfig downloads the current feed and decodes only the config for
-// the requested relay. This keeps the long-lived server list lightweight.
+// FetchServerConfig downloads the same source sequence and decodes only the
+// selected relay's config, keeping metadata and connection paths consistent.
 func FetchServerConfig(ip string) ([]byte, error) {
 	ip = strings.TrimSpace(ip)
 	if ip == "" {
 		return nil, fmt.Errorf("server IP is required")
 	}
+	return fetchServerConfigFromSources([]string{mirrorAPIURL, officialAPIURL}, ip)
+}
 
-	req, err := http.NewRequest(http.MethodGet, officialAPIURL, nil)
-	if err != nil {
-		return nil, err
+func fetchFromSources(urls []string) ([]Server, error) {
+	var errs []string
+	for i, url := range urls {
+		servers, err := fetchFromURL(url, sourceTimeout(i, len(urls)))
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", url, err))
+			continue
+		}
+		if len(servers) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: returned no valid servers", url))
+			continue
+		}
+		return servers, nil
 	}
-	req.Header.Set("User-Agent", "umajpvpn/1.0")
-	req.Header.Set("Accept", "text/csv,*/*")
+	return nil, fmt.Errorf("all VPN Gate sources failed (%s)", strings.Join(errs, "; "))
+}
 
-	resp, err := httpClient.Do(req)
+func fetchServerConfigFromSources(urls []string, ip string) ([]byte, error) {
+	var errs []string
+	for i, url := range urls {
+		config, err := fetchServerConfigFromURL(url, sourceTimeout(i, len(urls)), ip)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", url, err))
+			continue
+		}
+		return config, nil
+	}
+	return nil, fmt.Errorf("all VPN Gate config sources failed (%s)", strings.Join(errs, "; "))
+}
+
+func sourceTimeout(index, count int) time.Duration {
+	if index == 0 && count > 1 {
+		return mirrorTimeout
+	}
+	return fallbackTimeout
+}
+
+func fetchFromURL(url string, timeout time.Duration) ([]Server, error) {
+	resp, err := fetchCSVResponse(url, timeout)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP status: %s", resp.Status)
+	limited := &io.LimitedReader{R: resp.Body, N: maxCSVSize + 1}
+	servers, err := parseCSV(limited)
+	if limited.N <= 0 {
+		return nil, fmt.Errorf("VPN Gate CSV response exceeds %d bytes", maxCSVSize)
 	}
+	return servers, err
+}
 
-	config, err := parseServerConfig(resp.Body, ip)
+func fetchServerConfigFromURL(url string, timeout time.Duration, ip string) ([]byte, error) {
+	resp, err := fetchCSVResponse(url, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	limited := &io.LimitedReader{R: resp.Body, N: maxCSVSize + 1}
+	config, err := parseServerConfig(limited, ip)
+	if limited.N <= 0 {
+		return nil, fmt.Errorf("VPN Gate CSV response exceeds %d bytes", maxCSVSize)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("find OpenVPN config for %s: %w", ip, err)
 	}
 	return config, nil
 }
 
-func fetchFromURL(url string) ([]Server, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func fetchCSVResponse(url string, timeout time.Duration) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-
 	req.Header.Set("User-Agent", "umajpvpn/1.0")
 	req.Header.Set("Accept", "text/csv,*/*")
-
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		cancel()
 		return nil, fmt.Errorf("HTTP status: %s", resp.Status)
 	}
-
-	return parseCSV(resp.Body)
+	resp.Body = &cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
 }
+
+type cancelOnCloseReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (r *cancelOnCloseReadCloser) Close() error { err := r.ReadCloser.Close(); r.cancel(); return err }
 
 func newCSVReader(body io.Reader) *csv.Reader {
 	reader := csv.NewReader(body)
@@ -96,9 +150,6 @@ func newCSVReader(body io.Reader) *csv.Reader {
 func parseCSV(body io.Reader) ([]Server, error) {
 	reader := newCSVReader(body)
 	var servers []Server
-
-	// Read and process one row at a time. ReadAll() retained the complete CSV
-	// (including large Base64 configs) while the parsed server slice was built.
 	for {
 		row, err := reader.Read()
 		if err == io.EOF {
@@ -107,38 +158,22 @@ func parseCSV(body io.Reader) ([]Server, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(row) < 15 {
+		if len(row) < 15 || strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
 			continue
 		}
-
-		if strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
+		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") || strings.TrimSpace(row[14]) == "" {
 			continue
 		}
-		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") {
-			continue
-		}
-		// A config must exist, but decoding it is deferred until connection.
-		if strings.TrimSpace(row[14]) == "" {
-			continue
-		}
-
 		ping, _ := strconv.Atoi(strings.TrimSpace(row[3]))
 		speed, _ := strconv.Atoi(strings.TrimSpace(row[4]))
 		sessions, _ := strconv.Atoi(strings.TrimSpace(row[7]))
-
 		servers = append(servers, Server{
-			HostName:     strings.TrimSpace(row[0]),
-			IP:           strings.TrimSpace(row[1]),
-			Ping:         ping,
-			Speed:        speed / 125000,
-			CountryLong:  strings.TrimSpace(row[5]),
-			CountryShort: strings.TrimSpace(row[6]),
-			Sessions:     sessions,
-			Operator:     strings.TrimSpace(row[12]),
-			Message:      strings.TrimSpace(row[13]),
+			HostName: strings.TrimSpace(row[0]), IP: strings.TrimSpace(row[1]),
+			Ping: ping, Speed: speed / 125000,
+			CountryLong: strings.TrimSpace(row[5]), CountryShort: strings.TrimSpace(row[6]),
+			Sessions: sessions, Operator: strings.TrimSpace(row[12]), Message: strings.TrimSpace(row[13]),
 		})
 	}
-
 	if len(servers) == 0 {
 		return nil, fmt.Errorf("CSV contained no valid VPN servers")
 	}
@@ -158,11 +193,9 @@ func parseServerConfig(body io.Reader, ip string) ([]byte, error) {
 		if len(row) < 15 || strings.EqualFold(strings.TrimSpace(row[0]), "HostName") {
 			continue
 		}
-		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") ||
-			strings.TrimSpace(row[1]) != ip {
+		if !strings.EqualFold(strings.TrimSpace(row[6]), "JP") || strings.TrimSpace(row[1]) != ip {
 			continue
 		}
-
 		raw := strings.TrimSpace(row[14])
 		config, err := base64.StdEncoding.DecodeString(raw)
 		if err != nil {

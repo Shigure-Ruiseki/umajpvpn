@@ -3,6 +3,8 @@ package vpngate
 import (
 	"encoding/base64"
 	"encoding/csv"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -92,5 +94,118 @@ func TestParseCSVReturnsErrorWhenNoJapanServersExist(t *testing.T) {
 
 	if _, err := parseCSV(strings.NewReader(input)); err == nil {
 		t.Fatal("expected error when feed contains no Japan servers")
+	}
+}
+
+func TestFetchFromSourcesFallsBackToOfficial(t *testing.T) {
+	config := base64.StdEncoding.EncodeToString([]byte("client\ndev tun\n"))
+	csvBody := strings.Join([]string{
+		"*vpn_servers",
+		"#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64",
+		strings.Join([]string{"jp-original", "203.0.113.10", "1", "20", "1250000", "Japan", "JP", "5", "0", "0", "0", "0", "Original ISP", "", config}, ","),
+	}, "\n")
+
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "mirror unavailable", http.StatusServiceUnavailable)
+	}))
+	defer mirror.Close()
+
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(csvBody))
+	}))
+	defer original.Close()
+
+	servers, err := fetchFromSources([]string{mirror.URL, original.URL})
+	if err != nil {
+		t.Fatalf("expected fallback to succeed, got error: %v", err)
+	}
+	if len(servers) != 1 || servers[0].HostName != "jp-original" {
+		t.Fatalf("unexpected fallback servers: %#v", servers)
+	}
+}
+
+func TestFetchFromSourcesUsesMirrorFirst(t *testing.T) {
+	config := base64.StdEncoding.EncodeToString([]byte("client\ndev tun\n"))
+	csvBody := strings.Join([]string{
+		"*vpn_servers",
+		"#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64",
+		strings.Join([]string{"jp-mirror", "203.0.113.11", "1", "15", "2500000", "Japan", "JP", "10", "0", "0", "0", "0", "Mirror ISP", "", config}, ","),
+	}, "\n")
+
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(csvBody))
+	}))
+	defer mirror.Close()
+
+	originalCalled := false
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originalCalled = true
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	defer original.Close()
+
+	servers, err := fetchFromSources([]string{mirror.URL, original.URL})
+	if err != nil {
+		t.Fatalf("expected mirror to succeed, got error: %v", err)
+	}
+	if originalCalled {
+		t.Fatal("expected original source not to be called when mirror succeeds")
+	}
+	if len(servers) != 1 || servers[0].HostName != "jp-mirror" {
+		t.Fatalf("unexpected mirror servers: %#v", servers)
+	}
+}
+
+func TestFetchServerConfigFromSourcesFallsBackToOfficial(t *testing.T) {
+	want := []byte("client\ndev tun\n")
+	encoded := base64.StdEncoding.EncodeToString(want)
+	csvBody := csvFixture(t, vpnRow("target-relay", "203.0.113.10", "JP", encoded))
+
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "mirror unavailable", http.StatusServiceUnavailable)
+	}))
+	defer mirror.Close()
+
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(csvBody))
+	}))
+	defer original.Close()
+
+	got, err := fetchServerConfigFromSources([]string{mirror.URL, original.URL}, "203.0.113.10")
+	if err != nil {
+		t.Fatalf("expected config fallback to succeed, got error: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("unexpected config: %q", got)
+	}
+}
+
+func TestFetchServerConfigFromSourcesFallsBackWhenRelayMissingFromMirror(t *testing.T) {
+	want := []byte("client\ndev tun\n")
+	encoded := base64.StdEncoding.EncodeToString(want)
+	mirrorCSV := csvFixture(t, vpnRow("other-relay", "203.0.113.20", "JP", encoded))
+	originalCSV := csvFixture(t, vpnRow("target-relay", "203.0.113.10", "JP", encoded))
+
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(mirrorCSV))
+	}))
+	defer mirror.Close()
+
+	originalCalled := false
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originalCalled = true
+		_, _ = w.Write([]byte(originalCSV))
+	}))
+	defer original.Close()
+
+	got, err := fetchServerConfigFromSources([]string{mirror.URL, original.URL}, "203.0.113.10")
+	if err != nil {
+		t.Fatalf("expected missing-relay fallback to succeed, got error: %v", err)
+	}
+	if !originalCalled {
+		t.Fatal("expected official source to be called when mirror does not contain the selected relay")
+	}
+	if string(got) != string(want) {
+		t.Fatalf("unexpected config: %q", got)
 	}
 }

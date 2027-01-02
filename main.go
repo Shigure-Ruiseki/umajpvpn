@@ -9,6 +9,7 @@ import (
 
 	"github.com/shigure-ruiseki/umajpvpn/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	githubprovider "github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 	"golang.org/x/mod/semver"
@@ -60,11 +61,19 @@ func main() {
 		}
 	}
 	desktop.RegisterService(application.NewService(app.NewUpdateService(desktop.Updater, version)))
-	desktop.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := desktop.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "UmaJPVPN",
 		Width:  1180,
 		Height: 780,
 		URL:    "/",
+	})
+	// Keep the VPN backend alive while allowing the frontend to stop producing
+	// unnecessary React updates when the native window is minimised.
+	window.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
+		desktop.Event.Emit("app:window-state", true)
+	})
+	window.OnWindowEvent(events.Common.WindowUnMinimise, func(_ *application.WindowEvent) {
+		desktop.Event.Emit("app:window-state", false)
 	})
 
 	if err := desktop.Run(); err != nil {

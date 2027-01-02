@@ -68,6 +68,9 @@ function App() {
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
   const quickConnectCancelRef = useRef<(() => void) | null>(null);
+  const windowMinimizedRef = useRef(false);
+  const pendingLogsRef = useRef<LogEntry[]>([]);
+  const latestStatusRef = useRef<Status | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -98,10 +101,44 @@ function App() {
     });
     const off = Events.On("vpn:status", (event) => {
       const next = event.data as Status;
+      if (windowMinimizedRef.current) {
+        latestStatusRef.current = next;
+        return;
+      }
       setStatus(next);
       appendLog(next.state === "error" ? "error" : next.state === "connected" ? "success" : "info", statusMessage(next));
     });
-    return () => { off(); offLog(); };
+    const applyWindowVisibility = (minimized: boolean) => {
+      if (windowMinimizedRef.current === minimized) return;
+      windowMinimizedRef.current = minimized;
+      document.documentElement.dataset.windowMinimized = String(minimized);
+      if (!minimized) {
+        const pending = pendingLogsRef.current;
+        pendingLogsRef.current = [];
+        if (pending.length > 0) setLogs((current) => [...current, ...pending].slice(-300));
+        if (latestStatusRef.current) {
+          const latestStatus = latestStatusRef.current;
+          latestStatusRef.current = null;
+          setStatus(latestStatus);
+          appendLog(latestStatus.state === "error" ? "error" : latestStatus.state === "connected" ? "success" : "info", statusMessage(latestStatus));
+        }
+      }
+    };
+    const offWindowState = Events.On("app:window-state", (event) => {
+      applyWindowVisibility(Boolean(event.data));
+    });
+    const onVisibilityChange = () => {
+      applyWindowVisibility(document.visibilityState === "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onVisibilityChange();
+    return () => {
+      offWindowState();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      off();
+      offLog();
+      delete document.documentElement.dataset.windowMinimized;
+    };
   }, [refresh]);
 
   const visibleServers = useMemo(() => {
@@ -114,7 +151,18 @@ function App() {
   }, [servers, query, sortKey, sortDirection]);
 
   function appendLog(level: LogEntry["level"], message: string) {
-    setLogs((current) => [...current, { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString("en-GB", { hour12: false }), level, message }].slice(-300));
+    const entry: LogEntry = {
+      id: Date.now() + Math.random(),
+      time: new Date().toLocaleTimeString("en-GB", { hour12: false }),
+      level,
+      message,
+    };
+    if (windowMinimizedRef.current) {
+      pendingLogsRef.current.push(entry);
+      if (pendingLogsRef.current.length > 300) pendingLogsRef.current.splice(0, pendingLogsRef.current.length - 300);
+      return;
+    }
+    setLogs((current) => [...current, entry].slice(-300));
   }
 
   function statusMessage(next: Status) {

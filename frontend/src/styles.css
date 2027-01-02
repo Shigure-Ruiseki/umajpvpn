@@ -68,3 +68,13 @@ button:disabled { cursor: not-allowed; }
 /* Keep the server list scrollable without showing a distracting scrollbar. */
 .server-list-scroll { scrollbar-width: none; -ms-overflow-style: none; }
 .server-list-scroll::-webkit-scrollbar { display: none; }
+
+
+/* Avoid background animation/compositing work while the native window is minimised. */
+html[data-window-minimized="true"] *,
+html[data-window-minimized="true"] *::before,
+html[data-window-minimized="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+  caret-color: transparent !important;
+}

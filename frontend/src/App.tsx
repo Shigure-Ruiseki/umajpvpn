@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import {
-  Activity,
   ArrowDownUp,
   Download,
   Gauge,
@@ -487,7 +486,6 @@ function App() {
           <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> {servers.length} Japan relays loaded</span>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="mr-1 inline-flex items-center gap-2"><Activity className="size-3.5" /> API split tunneling enabled</span>
               <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => setSettingsOpen(true)}>
                 <Settings className="size-3.5" /> Settings
               </Button>

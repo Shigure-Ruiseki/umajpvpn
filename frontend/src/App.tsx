@@ -1,26 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import {
-  Activity,
   ArrowDownUp,
   Download,
   Gauge,
-  Globe2,
   ArrowDown,
   ArrowUp,
   Terminal,
   Trash2,
   PlugZap,
-  RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   WifiOff,
   Zap,
+  RefreshCw,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
   Table,
@@ -34,7 +33,9 @@ import {
   Connect,
   Disconnect,
   GetConnectionStatus,
+  GetPreferences,
   RefreshServers,
+  SetMinimizeOnClose,
 } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
 import { CheckForUpdates, GetVersion } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
 
@@ -55,6 +56,7 @@ type LogEntry = { id: number; time: string; level: "info" | "success" | "error";
 
 function App() {
   const [servers, setServers] = useState<Server[]>([]);
+  const [appVersion, setAppVersion] = useState("dev");
   const [status, setStatus] = useState<Status>({ state: "disconnected" });
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("speed");
@@ -64,10 +66,14 @@ function App() {
   const [autoConnecting, setAutoConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [version, setVersion] = useState("...");
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [minimizeOnClose, setMinimizeOnCloseState] = useState(true);
   const quickConnectCancelRef = useRef<(() => void) | null>(null);
+  const windowMinimizedRef = useRef(false);
+  const pendingLogsRef = useRef<LogEntry[]>([]);
+  const latestStatusRef = useRef<Status | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -91,17 +97,54 @@ function App() {
 
   useEffect(() => {
     void refresh();
-    void GetVersion().then(setVersion).catch(() => setVersion("unknown"));
+    void GetVersion().then(setAppVersion).catch(() => {});
+    void GetPreferences()
+      .then((preferences) => setMinimizeOnCloseState(preferences.minimizeOnClose))
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
     const offLog = Events.On("vpn:log", (event) => {
       const entry = event.data as { level?: LogEntry["level"]; message?: string };
       if (entry.message) appendLog(entry.level === "error" || entry.level === "success" ? entry.level : "info", entry.message);
     });
     const off = Events.On("vpn:status", (event) => {
       const next = event.data as Status;
+      if (windowMinimizedRef.current) {
+        latestStatusRef.current = next;
+        return;
+      }
       setStatus(next);
       appendLog(next.state === "error" ? "error" : next.state === "connected" ? "success" : "info", statusMessage(next));
     });
-    return () => { off(); offLog(); };
+    const applyWindowVisibility = (minimized: boolean) => {
+      if (windowMinimizedRef.current === minimized) return;
+      windowMinimizedRef.current = minimized;
+      document.documentElement.dataset.windowMinimized = String(minimized);
+      if (!minimized) {
+        const pending = pendingLogsRef.current;
+        pendingLogsRef.current = [];
+        if (pending.length > 0) setLogs((current) => [...current, ...pending].slice(-300));
+        if (latestStatusRef.current) {
+          const latestStatus = latestStatusRef.current;
+          latestStatusRef.current = null;
+          setStatus(latestStatus);
+          appendLog(latestStatus.state === "error" ? "error" : latestStatus.state === "connected" ? "success" : "info", statusMessage(latestStatus));
+        }
+      }
+    };
+    const offWindowState = Events.On("app:window-state", (event) => {
+      applyWindowVisibility(Boolean(event.data));
+    });
+    const onVisibilityChange = () => {
+      applyWindowVisibility(document.visibilityState === "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onVisibilityChange();
+    return () => {
+      offWindowState();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      off();
+      offLog();
+      delete document.documentElement.dataset.windowMinimized;
+    };
   }, [refresh]);
 
   const visibleServers = useMemo(() => {
@@ -114,7 +157,18 @@ function App() {
   }, [servers, query, sortKey, sortDirection]);
 
   function appendLog(level: LogEntry["level"], message: string) {
-    setLogs((current) => [...current, { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString("en-GB", { hour12: false }), level, message }].slice(-300));
+    const entry: LogEntry = {
+      id: Date.now() + Math.random(),
+      time: new Date().toLocaleTimeString("en-GB", { hour12: false }),
+      level,
+      message,
+    };
+    if (windowMinimizedRef.current) {
+      pendingLogsRef.current.push(entry);
+      if (pendingLogsRef.current.length > 300) pendingLogsRef.current.splice(0, pendingLogsRef.current.length - 300);
+      return;
+    }
+    setLogs((current) => [...current, entry].slice(-300));
   }
 
   function statusMessage(next: Status) {
@@ -214,9 +268,7 @@ function App() {
           appendLog("success", `Connected · ${server.hostName}`);
           return;
         } catch (cause) {
-          if (cancelled || (cause instanceof Error && cause.message === "QUICK_CONNECT_CANCELLED")) {
-            return;
-          }
+          if (cancelled || (cause instanceof Error && cause.message === "QUICK_CONNECT_CANCELLED")) return;
           const message = cause instanceof Error ? cause.message : String(cause);
           appendLog("error", `Failed · ${server.hostName} · ${message}`);
           await Disconnect().catch(() => undefined);
@@ -241,6 +293,17 @@ function App() {
     }
   }
 
+  async function updateMinimizeOnClose(enabled: boolean) {
+    const previous = minimizeOnClose;
+    setMinimizeOnCloseState(enabled);
+    try {
+      await SetMinimizeOnClose(enabled);
+    } catch (cause) {
+      setMinimizeOnCloseState(previous);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   async function checkForUpdates() {
     setCheckingUpdates(true);
     setUpdateMessage("");
@@ -259,40 +322,37 @@ function App() {
   return (
     <main className="dark h-dvh overflow-hidden bg-background text-foreground">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-col overflow-hidden px-5 py-5 sm:px-8 lg:px-12">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
-          <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <ShieldCheck className="size-5" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold tracking-tight">UmaJPVPN</div>
-              <div className="text-xs text-muted-foreground">Japan relay manager</div>
-            </div>
+        {settingsOpen && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSettingsOpen(false);
+          }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="settings-title" className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 id="settings-title" className="text-lg font-semibold">Settings</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Application behavior</p>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(false)}>Close</Button>
+              </div>
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">Minimize to tray on close</div>
+                  <p className="mt-1 text-xs text-muted-foreground">Keep UmaJPVPN and the VPN connection running when you close this window. Use Quit from the tray menu to exit completely.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={minimizeOnClose}
+                  aria-label="Minimize to tray on close"
+                  onClick={() => void updateMinimizeOnClose(!minimizeOnClose)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${minimizeOnClose ? "bg-primary" : "bg-muted"}`}
+                >
+                  <span className={`inline-block size-4 rounded-full bg-white transition-transform ${minimizeOnClose ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
+              </div>
+            </section>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="hidden h-8 gap-2 border-emerald-900/70 bg-emerald-950/40 px-3 text-emerald-400 sm:inline-flex">
-              <span className="size-1.5 rounded-full bg-emerald-400" /> Engine ready
-            </Badge>
-            <Button variant="outline" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdates}>
-              <Download className={checkingUpdates ? "animate-spin" : ""} />
-              {checkingUpdates ? "Checking…" : "Check updates"}
-            </Button>
-            <Button variant="outline" size="icon" onClick={() => void refresh()} disabled={loading} aria-label="Refresh servers">
-              <RefreshCw className={loading ? "animate-spin" : ""} />
-            </Button>
-          </div>
-        </header>
-
-        <section className="flex shrink-0 flex-wrap items-end justify-between gap-3 py-5">
-          <div>
-            <div className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Connection · v{version}</div>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight">VPN Gate</h1>
-          </div>
-          <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs text-muted-foreground">
-            <Globe2 /> Japan VPN relay network
-          </Badge>
-        </section>
-
+        )}
         <Card className={`mb-5 shrink-0 overflow-hidden ${connected ? "border-emerald-900/70 bg-emerald-950/20" : "bg-card"}`}>
           <CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
             <div className={`grid size-12 shrink-0 place-items-center rounded-xl ${connected ? "bg-emerald-900/50 text-emerald-300" : "bg-muted text-foreground"}`}>
@@ -324,28 +384,20 @@ function App() {
         {updateMessage && <div role="status" className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{updateMessage}</div>}
 
         <section className="flex min-h-0 flex-1 flex-col gap-4">
-          <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-end">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">VPN Gate · Japan</div>
-              <h2 className="mt-1 flex items-center gap-2 text-xl font-semibold tracking-tight">
-                Available servers
-                <Badge variant="secondary" className="tabular-nums">{visibleServers.length}</Badge>
-              </h2>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />
-              </div>
+            <div className="flex items-center justify-end gap-2">
               <Button size="sm" onClick={() => void quickConnect()} disabled={loading || busy || connected || autoConnecting || visibleServers.length === 0}>
                 <Zap /> {autoConnecting ? "Trying servers…" : "Quick connect"}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
-                <ArrowDownUp /> Refresh
+              <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
+                <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
               </Button>
             </div>
           </div>
-
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="server-list-scroll min-h-0 flex-1 overflow-auto">
               <Table>
@@ -388,7 +440,7 @@ function App() {
                   {visibleServers.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={5} className="h-28 text-center text-sm text-muted-foreground">
-                        {loading ? "Loading Japan VPN Gate relays…" : "No servers found. Refresh the list or change your search."}
+                        {loading ? "Loading Japan VPN Gate relays…" : query.trim() ? "No matching servers. Try changing your search." : "No servers available. Refresh to try again."}
                       </TableCell>
                     </TableRow>
                   )}
@@ -415,9 +467,15 @@ function App() {
           )}
           <Separator className="mb-4" />
           <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> {servers.length} Japan relays loaded</span>
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-2"><Activity className="size-3.5" /> API split tunneling enabled</span>
+            <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> v{appVersion} <span aria-hidden="true">·</span> {servers.length} Japan relays loaded</span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => setSettingsOpen(true)}>
+                <Settings className="size-3.5" /> Settings
+              </Button>
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => void checkForUpdates()} disabled={checkingUpdates}>
+                <Download className={`size-3.5 ${checkingUpdates ? "animate-spin" : ""}`} />
+                {checkingUpdates ? "Checking…" : "Check updates"}
+              </Button>
               <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-expanded={consoleOpen} aria-controls="vpn-console" onClick={() => setConsoleOpen((open) => !open)}>
                 <Terminal className="size-3.5" /> Console <span className="font-mono text-[10px] text-muted-foreground">{logs.length}</span>
                 {consoleOpen ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}

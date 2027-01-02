@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type Service struct {
 	mu               sync.RWMutex
 	servers          []vpngate.Server
 	favorites        *favstore.Store
+	preferences      *preferencesStore
 	status           ConnectionStatus
 	connecting       bool
 	processRunning   bool
@@ -61,9 +63,14 @@ func NewService() (*Service, error) {
 	if err := store.Load(); err != nil {
 		return nil, fmt.Errorf("load favorites: %w", err)
 	}
+	preferences, err := newPreferencesStore(filepath.Join(filepath.Dir(path), "preferences.json"))
+	if err != nil {
+		return nil, fmt.Errorf("load preferences: %w", err)
+	}
 	service := &Service{
-		favorites: store,
-		status:    ConnectionStatus{State: "disconnected"},
+		favorites:   store,
+		preferences: preferences,
+		status:      ConnectionStatus{State: "disconnected"},
 	}
 	connect.SetLogHandler(func(level, message string) {
 		service.emit("vpn:log", map[string]string{"level": level, "message": message})
@@ -154,6 +161,19 @@ func (s *Service) ToggleFavorite(ip string) error {
 		s.favorites.Add(selected.IP, selected.HostName, selected.CountryShort, selected.CountryLong)
 	}
 	return s.favorites.Save()
+}
+
+// GetPreferences returns persisted desktop preferences.
+func (s *Service) GetPreferences() Preferences {
+	return s.preferences.get()
+}
+
+// SetMinimizeOnClose controls whether closing the main window hides it in the
+// system tray instead of terminating the application.
+func (s *Service) SetMinimizeOnClose(enabled bool) error {
+	current := s.preferences.get()
+	current.MinimizeOnClose = enabled
+	return s.preferences.set(current)
 }
 
 func (s *Service) GetConnectionStatus() ConnectionStatus {

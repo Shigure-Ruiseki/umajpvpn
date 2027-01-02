@@ -4,6 +4,7 @@ package connect
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,24 +15,25 @@ import (
 )
 
 func findTunnelIP() (string, bool) {
-	out, err := exec.Command("ifconfig").Output()
+	ifaces, err := net.Interfaces()
 	if err != nil {
 		return "", false
 	}
-	lines := strings.Split(string(out), "\n")
-	var currentIface string
-	for _, line := range lines {
-
-		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") && strings.Contains(line, ":") {
-			currentIface = strings.SplitN(line, ":", 2)[0]
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		if strings.HasPrefix(currentIface, "tun") || strings.HasPrefix(currentIface, "tap") || strings.HasPrefix(currentIface, "utun") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "inet ") {
-				fields := strings.Fields(trimmed)
-				if len(fields) >= 2 {
-					return fields[1], true
+		if !strings.HasPrefix(iface.Name, "tun") && !strings.HasPrefix(iface.Name, "tap") && !strings.HasPrefix(iface.Name, "utun") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			if ipNet, ok := addr.(*net.IPNet); ok {
+				if ip4 := ipNet.IP.To4(); ip4 != nil {
+					return ip4.String(), true
 				}
 			}
 		}
@@ -82,24 +84,32 @@ func startOpenVPN(args []string, logFile *os.File) error {
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("start OpenVPN: %w", err)
 		}
+		stateMu.Lock()
 		currentCmd, currentPID = cmd, cmd.Process.Pid
+		stateMu.Unlock()
 		return nil
 	}
 
-	scriptPath := filepath.Join(tempDir, "openvpn-helper.sh")
+	stateMu.Lock()
+	dir := tempDir
+	logPath := currentLogPath
+	pidPath := currentPIDPath
+	stateMu.Unlock()
+
+	scriptPath := filepath.Join(dir, "openvpn-helper.sh")
 	var script strings.Builder
 	script.WriteString("#!/bin/sh\nset -u\n")
-	script.WriteString("cd " + shellQuote(tempDir) + " || exit 1\n")
+	script.WriteString("cd " + shellQuote(dir) + " || exit 1\n")
 	script.WriteString(shellQuote(binary))
 	for _, arg := range args {
 		script.WriteByte(' ')
 		script.WriteString(shellQuote(arg))
 	}
-	script.WriteString(" >> " + shellQuote(currentLogPath) + " 2>&1 &\n")
-	script.WriteString("vpn_pid=$!\nprintf '%s' \"$$\" > " + shellQuote(filepath.Join(tempDir, "helper.pid")) + "\n")
-	script.WriteString("printf '%s' \"$vpn_pid\" > " + shellQuote(currentPIDPath) + "\n")
+	script.WriteString(" >> " + shellQuote(logPath) + " 2>&1 &\n")
+	script.WriteString("vpn_pid=$!\nprintf '%s' \"$$\" > " + shellQuote(filepath.Join(dir, "helper.pid")) + "\n")
+	script.WriteString("printf '%s' \"$vpn_pid\" > " + shellQuote(pidPath) + "\n")
 	script.WriteString("while kill -0 \"$vpn_pid\" 2>/dev/null; do\n")
-	script.WriteString("  if [ -e " + shellQuote(filepath.Join(tempDir, "cancel")) + " ] || ! kill -0 " + strconv.Itoa(os.Getpid()) + " 2>/dev/null; then kill -TERM \"$vpn_pid\" 2>/dev/null || true; break; fi\n")
+	script.WriteString("  if [ -e " + shellQuote(filepath.Join(dir, "cancel")) + " ] || ! kill -0 " + strconv.Itoa(os.Getpid()) + " 2>/dev/null; then kill -TERM \"$vpn_pid\" 2>/dev/null || true; break; fi\n")
 	script.WriteString("  sleep 1\ndone\nwait \"$vpn_pid\" 2>/dev/null || true\n")
 	if err := os.WriteFile(scriptPath, []byte(script.String()), 0700); err != nil {
 		return fmt.Errorf("write privileged OpenVPN helper: %w", err)
@@ -112,45 +122,57 @@ func startOpenVPN(args []string, logFile *os.File) error {
 	if err != nil {
 		return fmt.Errorf("administrator authorization or OpenVPN startup failed: %w: %s", err, strings.TrimSpace(string(output)))
 	}
-	if err := waitForMacPID(filepath.Join(tempDir, "helper.pid"), 10*time.Second); err != nil {
+	if err := waitForMacPID(filepath.Join(dir, "helper.pid"), 10*time.Second); err != nil {
 		return err
 	}
-	if err := waitForMacPID(currentPIDPath, 10*time.Second); err != nil {
+	if err := waitForMacPID(pidPath, 10*time.Second); err != nil {
 		return err
 	}
-	pid, err := readMacPID(currentPIDPath)
+	pid, err := readMacPID(pidPath)
 	if err != nil {
 		return fmt.Errorf("read OpenVPN PID: %w", err)
 	}
-	helperPID, err := readMacPID(filepath.Join(tempDir, "helper.pid"))
+	helperPID, err := readMacPID(filepath.Join(dir, "helper.pid"))
 	if err != nil {
 		return fmt.Errorf("read privileged helper PID: %w", err)
 	}
+	stateMu.Lock()
 	currentPID, currentHelperPID = pid, helperPID
+	stateMu.Unlock()
 	return nil
 }
 
 func killCurrentProcess() {
-	if currentCmd != nil && currentCmd.Process != nil {
-		_ = currentCmd.Process.Signal(syscall.SIGTERM)
-		_ = currentCmd.Wait()
-		currentCmd = nil
+	stateMu.Lock()
+	cmd := currentCmd
+	currentCmd = nil
+	helperPID := currentHelperPID
+	dir := tempDir
+	stateMu.Unlock()
+
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Wait()
 	}
-	if currentHelperPID == 0 {
+	if helperPID == 0 {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(tempDir, "cancel"), []byte("1"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "cancel"), []byte("1"), 0600)
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if !macProcessAlive(currentHelperPID) {
+		if !macProcessAlive(helperPID) {
+			stateMu.Lock()
 			currentHelperPID = 0
 			currentPID = 0
+			stateMu.Unlock()
 			return
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
 	// Keep helper files until its monitor exits; deleting them early can orphan OpenVPN.
+	stateMu.Lock()
 	skipCleanup = true
+	stateMu.Unlock()
 }
 
 func waitForMacPID(path string, timeout time.Duration) error {

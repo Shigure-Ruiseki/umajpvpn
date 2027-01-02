@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,12 +30,60 @@ type linuxHelperResp struct {
 	Error string `json:"error,omitempty"`
 }
 
+type runningHelperCmd struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+}
+
 var (
 	helperMu     sync.Mutex
 	helperCmd    *exec.Cmd
 	helperStdin  io.WriteCloser
 	helperStdout *bufio.Reader
 )
+
+func validateHostsTmpPath(path string) error {
+	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return errors.New("invalid hostsTmp path")
+	}
+	if !strings.HasPrefix(filepath.Base(path), "umajpvpn-hosts-") {
+		return errors.New("hostsTmp must be an umajpvpn-hosts-* file")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("stat hostsTmp: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("hostsTmp must be a regular file")
+	}
+	return nil
+}
+
+func validateLogPath(path string) error {
+	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return errors.New("invalid logPath")
+	}
+	if filepath.Base(path) != "openvpn.log" || !strings.HasPrefix(filepath.Base(filepath.Dir(path)), "umajpvpn-") {
+		return errors.New("logPath must be openvpn.log inside an umajpvpn-* directory")
+	}
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New("logPath must be a regular file")
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("stat logPath: %w", err)
+	}
+	return nil
+}
+
+func cleanupOrphanOpenVPN() {
+	_ = exec.Command("pkill", "-TERM", "-f", "openvpn.*umajpvpn-").Run()
+	for i := 0; i < 20; i++ {
+		if err := exec.Command("pgrep", "-f", "openvpn.*umajpvpn-").Run(); err != nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = exec.Command("pkill", "-KILL", "-f", "openvpn.*umajpvpn-").Run()
+}
 
 // RunLinuxHelper runs as a persistent elevated child process started once via pkexec.
 // It receives newline-delimited JSON commands on stdin and responds on stdout.
@@ -44,42 +93,32 @@ func RunLinuxHelper() int {
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	enc := json.NewEncoder(os.Stdout)
 
-	var activeCmd *exec.Cmd
+	var active *runningHelperCmd
 	var activeMu sync.Mutex
+	orphansCleaned := false
 
-	stopActive := func() {
+	stopActive := func(checkOrphans bool) {
 		activeMu.Lock()
-		cmd := activeCmd
-		activeCmd = nil
+		running := active
+		active = nil
 		activeMu.Unlock()
 
-		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Signal(syscall.SIGTERM)
-			done := make(chan struct{})
-			go func() {
-				_ = cmd.Wait()
-				close(done)
-			}()
+		if running != nil && running.cmd != nil && running.cmd.Process != nil {
+			_ = running.cmd.Process.Signal(syscall.SIGTERM)
 			select {
-			case <-done:
+			case <-running.done:
 			case <-time.After(2 * time.Second):
-				_ = cmd.Process.Kill()
-				<-done
+				_ = running.cmd.Process.Kill()
+				<-running.done
 			}
+			return
 		}
-
-		// Clean up any leftover umajpvpn OpenVPN processes from earlier runs.
-		_ = exec.Command("pkill", "-TERM", "-f", "openvpn.*umajpvpn-").Run()
-		for i := 0; i < 20; i++ {
-			if err := exec.Command("pgrep", "-f", "openvpn.*umajpvpn-").Run(); err != nil {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
+		if checkOrphans {
+			cleanupOrphanOpenVPN()
 		}
-		_ = exec.Command("pkill", "-KILL", "-f", "openvpn.*umajpvpn-").Run()
 	}
 
-	defer stopActive()
+	defer stopActive(true)
 
 	for scanner.Scan() {
 		var req linuxHelperReq
@@ -93,8 +132,8 @@ func RunLinuxHelper() int {
 			_ = enc.Encode(linuxHelperResp{OK: true})
 
 		case "hosts":
-			if req.HostsTmp == "" {
-				_ = enc.Encode(linuxHelperResp{OK: false, Error: "missing hostsTmp"})
+			if err := validateHostsTmpPath(req.HostsTmp); err != nil {
+				_ = enc.Encode(linuxHelperResp{OK: false, Error: err.Error()})
 				continue
 			}
 			if out, err := exec.Command("install", "-m", "0644", req.HostsTmp, "/etc/hosts").CombinedOutput(); err != nil {
@@ -105,9 +144,18 @@ func RunLinuxHelper() int {
 			_ = enc.Encode(linuxHelperResp{OK: true})
 
 		case "start":
-			stopActive()
+			stopActive(!orphansCleaned)
+			orphansCleaned = true
 
+			if err := validateLogPath(req.LogPath); err != nil {
+				_ = enc.Encode(linuxHelperResp{OK: false, Error: err.Error()})
+				continue
+			}
 			if req.HostsTmp != "" {
+				if err := validateHostsTmpPath(req.HostsTmp); err != nil {
+					_ = enc.Encode(linuxHelperResp{OK: false, Error: err.Error()})
+					continue
+				}
 				if out, err := exec.Command("install", "-m", "0644", req.HostsTmp, "/etc/hosts").CombinedOutput(); err != nil {
 					_ = enc.Encode(linuxHelperResp{OK: false, Error: fmt.Sprintf("install hosts: %v: %s", err, strings.TrimSpace(string(out)))})
 					continue
@@ -131,18 +179,24 @@ func RunLinuxHelper() int {
 			}
 			_ = logFile.Close()
 
+			done := make(chan struct{})
+			go func() {
+				_ = cmd.Wait()
+				close(done)
+			}()
+
 			activeMu.Lock()
-			activeCmd = cmd
+			active = &runningHelperCmd{cmd: cmd, done: done}
 			activeMu.Unlock()
 
 			_ = enc.Encode(linuxHelperResp{OK: true, PID: cmd.Process.Pid})
 
 		case "stop":
-			stopActive()
+			stopActive(false)
 			_ = enc.Encode(linuxHelperResp{OK: true})
 
 		case "shutdown":
-			stopActive()
+			stopActive(false)
 			_ = enc.Encode(linuxHelperResp{OK: true})
 			return 0
 

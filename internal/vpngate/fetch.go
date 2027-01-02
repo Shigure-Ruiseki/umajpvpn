@@ -1,6 +1,7 @@
 package vpngate
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/csv"
 	"fmt"
@@ -9,6 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+)
+
+const (
+	mirrorTimeout   = 10 * time.Second
+	fallbackTimeout = 30 * time.Second
+	maxCSVSize      = 32 << 20
 )
 
 const (
@@ -28,8 +35,12 @@ func Fetch() ([]Server, error) {
 
 func fetchFromSources(urls []string) ([]Server, error) {
 	var errs []string
-	for _, url := range urls {
-		servers, err := fetchFromURL(url)
+	for i, url := range urls {
+		timeout := fallbackTimeout
+		if i == 0 && len(urls) > 1 {
+			timeout = mirrorTimeout
+		}
+		servers, err := fetchFromURL(url, timeout)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", url, err))
 			continue
@@ -43,8 +54,11 @@ func fetchFromSources(urls []string) ([]Server, error) {
 	return nil, fmt.Errorf("all VPN Gate sources failed (%s)", strings.Join(errs, "; "))
 }
 
-func fetchFromURL(url string) ([]Server, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func fetchFromURL(url string, timeout time.Duration) ([]Server, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +76,12 @@ func fetchFromURL(url string) ([]Server, error) {
 		return nil, fmt.Errorf("HTTP status: %s", resp.Status)
 	}
 
-	return parseCSV(resp.Body)
+	limited := &io.LimitedReader{R: resp.Body, N: maxCSVSize + 1}
+	servers, err := parseCSV(limited)
+	if limited.N <= 0 {
+		return nil, fmt.Errorf("VPN Gate CSV response exceeds %d bytes", maxCSVSize)
+	}
+	return servers, err
 }
 
 func parseCSV(body io.Reader) ([]Server, error) {
@@ -71,14 +90,16 @@ func parseCSV(body io.Reader) ([]Server, error) {
 	reader.LazyQuotes = true
 	reader.FieldsPerRecord = -1
 
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, err
-	}
-
 	var servers []Server
 
-	for _, row := range records {
+	for {
+		row, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 		if len(row) < 15 {
 			continue
 		}

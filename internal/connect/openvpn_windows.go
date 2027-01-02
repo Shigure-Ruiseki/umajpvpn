@@ -32,18 +32,26 @@ func openvpnBinary() (string, error) {
 	return "", fmt.Errorf("openvpn executable not found")
 }
 
+func psQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
 func startOpenVPN(args []string, logFile *os.File) error {
 	bin, err := openvpnBinary()
 	if err != nil {
 		return err
 	}
 
+	stateMu.Lock()
+	dir := tempDir
+	stateMu.Unlock()
+
 	spec := helperSpec{Exe: bin, Args: args}
 	specData, err := json.Marshal(spec)
 	if err != nil {
 		return fmt.Errorf("failed to encode helper spec: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(tempDir, "helper.json"), specData, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "helper.json"), specData, 0600); err != nil {
 		return fmt.Errorf("failed to write helper spec: %w", err)
 	}
 
@@ -55,11 +63,11 @@ func startOpenVPN(args []string, logFile *os.File) error {
 		return fmt.Errorf("current executable missing: %w", err)
 	}
 
-	workdir := filepath.Clean(tempDir)
+	workdir := filepath.Clean(dir)
 	parentPID := os.Getpid()
 	psCmd := fmt.Sprintf(
-		"Start-Process -FilePath '%s' -ArgumentList '--helper','%s','%d' -Verb RunAs -WindowStyle Hidden",
-		exe, workdir, parentPID,
+		"Start-Process -FilePath %s -ArgumentList '--helper',%s,'%d' -Verb RunAs -WindowStyle Hidden",
+		psQuote(exe), psQuote(workdir), parentPID,
 	)
 	launcher := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCmd)
 	launcher.Stdout = logFile
@@ -70,20 +78,21 @@ func startOpenVPN(args []string, logFile *os.File) error {
 		return fmt.Errorf("elevation denied or failed: %v (%s)", err, strings.TrimSpace(errBuf.String()))
 	}
 
-	if err := waitForPIDFile(openvpnPIDPath(), 5*time.Second); err != nil {
+	pidPath := filepath.Join(dir, "openvpn.pid")
+	if err := waitForPIDFile(pidPath, 5*time.Second); err != nil {
 		return fmt.Errorf("openvpn did not start after elevation: %w", err)
 	}
-	pid, err := readPID(openvpnPIDPath())
+	pid, err := readPID(pidPath)
 	if err != nil {
 		return fmt.Errorf("openvpn pid unreadable: %w", err)
 	}
+	helperPID, _ := readPID(filepath.Join(dir, "helper.pid"))
+	stateMu.Lock()
 	currentPID = pid
-	currentHelperPID, _ = readPID(helperPIDPath())
+	currentHelperPID = helperPID
+	stateMu.Unlock()
 	return nil
 }
-
-func openvpnPIDPath() string { return filepath.Join(tempDir, "openvpn.pid") }
-func helperPIDPath() string  { return filepath.Join(tempDir, "helper.pid") }
 
 func waitForPIDFile(path string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
@@ -105,35 +114,49 @@ func readPID(path string) (int, error) {
 }
 
 func killCurrentProcess() {
-	if tempDir == "" {
+	stateMu.Lock()
+	dir := tempDir
+	helperPID := currentHelperPID
+	stateMu.Unlock()
+
+	if dir == "" {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(tempDir, "cancel"), []byte("1"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "cancel"), []byte("1"), 0600)
 
-	if currentHelperPID == 0 {
+	if helperPID == 0 {
+		stateMu.Lock()
 		skipCleanup = false
+		stateMu.Unlock()
 		return
 	}
 
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if !processAlive(currentHelperPID) {
+		if !processAlive(helperPID) {
+			stateMu.Lock()
 			currentHelperPID = 0
 			skipCleanup = false
+			stateMu.Unlock()
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 
+	stateMu.Lock()
 	currentHelperPID = 0
 	skipCleanup = true
+	stateMu.Unlock()
 }
 
 func findTunnelIP() (string, bool) {
-	if currentLogPath == "" {
+	stateMu.Lock()
+	logPath := currentLogPath
+	stateMu.Unlock()
+	if logPath == "" {
 		return "", false
 	}
-	data, err := os.ReadFile(currentLogPath)
+	data, err := os.ReadFile(logPath)
 	if err != nil {
 		return "", false
 	}

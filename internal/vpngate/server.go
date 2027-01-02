@@ -1,5 +1,7 @@
 package vpngate
 
+// Server contains lightweight relay metadata. OpenVPN configs are fetched
+// separately for the selected relay instead of being retained for every row.
 type Server struct {
 	HostName     string
 	IP           string
@@ -10,5 +12,4 @@ type Server struct {
 	Sessions     int
 	Operator     string
 	Message      string
-	OvpnConfig   []byte
 }

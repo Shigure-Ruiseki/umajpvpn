@@ -42,12 +42,14 @@ type ConnectionStatus struct {
 }
 
 type Service struct {
-	mu         sync.RWMutex
-	servers    []vpngate.Server
-	favorites  *favstore.Store
-	status     ConnectionStatus
-	connecting bool
-	connectGen uint64
+	mu               sync.RWMutex
+	servers          []vpngate.Server
+	favorites        *favstore.Store
+	status           ConnectionStatus
+	connecting       bool
+	processRunning   bool
+	connectAttempt   uint64
+	launchingAttempt uint64
 }
 
 func NewService() (*Service, error) {
@@ -160,8 +162,8 @@ func (s *Service) GetConnectionStatus() ConnectionStatus {
 	return s.status
 }
 
-// Connect starts OpenVPN asynchronously. The engine remains in internal/connect;
-// this service only coordinates desktop commands and publishes lifecycle events.
+// Connect starts OpenVPN asynchronously. Only the selected relay's config is
+// downloaded and kept in memory for the duration of the launch operation.
 func (s *Service) Connect(ip string) error {
 	s.mu.Lock()
 	var selected *vpngate.Server
@@ -176,58 +178,102 @@ func (s *Service) Connect(ip string) error {
 		s.mu.Unlock()
 		return errors.New("select a server from the refreshed server list")
 	}
+	if s.launchingAttempt != 0 {
+		s.mu.Unlock()
+		return errors.New("previous VPN connection is still starting")
+	}
+	s.connectAttempt++
+	attempt := s.connectAttempt
 	hadActive := s.connecting || s.status.State == "connected"
-	s.connectGen++
-	gen := s.connectGen
+	shouldCancel := s.processRunning || s.status.State == "connected"
 	s.connecting = true
 	s.status = ConnectionStatus{State: "connecting", Server: selected.HostName}
-	status := s.status
 	s.mu.Unlock()
 	if hadActive {
 		s.emit("vpn:log", map[string]string{"level": "info", "message": "Ending previous VPN connection before connecting to the new relay"})
-		connect.Cancel()
-	}
-	s.emit("vpn:status", status)
-
-	go func(server vpngate.Server, gen uint64) {
-		s.mu.RLock()
-		stale := s.connectGen != gen
-		s.mu.RUnlock()
-		if stale {
-			return
+		if shouldCancel {
+			connect.Cancel()
 		}
+	}
+	s.emit("vpn:status", s.GetConnectionStatus())
 
+	go func(server vpngate.Server) {
 		s.emit("vpn:log", map[string]string{"level": "info", "message": fmt.Sprintf("Connecting to relay · %s (%s)", server.HostName, server.IP)})
-		_, err := connect.Connect(server.HostName, server.OvpnConfig)
-		if err == nil {
+
+		config, err := vpngate.FetchServerConfig(server.IP)
+		if err != nil {
 			s.mu.RLock()
-			stale = s.connectGen != gen
+			cancelled := attempt != s.connectAttempt || !s.connecting
 			s.mu.RUnlock()
-			if stale {
+			if cancelled {
 				return
 			}
+		}
+		if err == nil {
+			// Keep the config lifetime short, including when this attempt was
+			// cancelled while its feed request was in flight.
+			defer func() {
+				for i := range config {
+					config[i] = 0
+				}
+			}()
+
+			s.mu.Lock()
+			if attempt != s.connectAttempt || !s.connecting {
+				s.mu.Unlock()
+				return
+			}
+			s.launchingAttempt = attempt
+			s.mu.Unlock()
+
+			_, err = connect.Connect(server.HostName, config)
+			for i := range config {
+				config[i] = 0
+			}
+			config = nil
+
+			s.mu.Lock()
+			cancelled := attempt != s.connectAttempt || !s.connecting
+			if s.launchingAttempt == attempt {
+				s.launchingAttempt = 0
+			}
+			if err == nil && !cancelled {
+				s.processRunning = true
+			}
+			s.mu.Unlock()
+			if cancelled {
+				if err == nil {
+					connect.Cancel()
+				}
+				return
+			}
+		}
+		if err == nil {
 			var assignedIP string
 			assignedIP, err = connect.WaitForTunnel()
-			if err == nil {
-				s.mu.Lock()
-				if s.connectGen != gen {
-					s.mu.Unlock()
-					return
-				}
-				s.status = ConnectionStatus{State: "connected", Server: server.HostName, IP: assignedIP}
-				s.connecting = false
-				next := s.status
+			s.mu.Lock()
+			cancelled := attempt != s.connectAttempt || !s.connecting
+			if cancelled {
+				s.processRunning = false
 				s.mu.Unlock()
-				s.emit("vpn:status", next)
 				return
 			}
+			if err == nil {
+				s.status = ConnectionStatus{State: "connected", Server: server.HostName, IP: assignedIP}
+				s.connecting = false
+				s.mu.Unlock()
+				s.emit("vpn:status", s.GetConnectionStatus())
+				return
+			}
+			s.processRunning = false
+			s.mu.Unlock()
 		}
 
 		if errors.Is(err, connect.ErrCancelConnect) {
 			err = nil
 		}
 		s.mu.Lock()
-		if s.connectGen != gen {
+		if attempt != s.connectAttempt {
 			s.mu.Unlock()
 			return
 		}
@@ -237,14 +283,13 @@ func (s *Service) Connect(ip string) error {
 		} else {
 			s.status = ConnectionStatus{State: "disconnected"}
 		}
-		next := s.status
 		s.mu.Unlock()
-		s.emit("vpn:status", next)
+		s.emit("vpn:status", s.GetConnectionStatus())
 		if err != nil {
 			s.emit("vpn:log", map[string]string{"level": "error", "message": fmt.Sprintf("Connection failed · %s · %v", server.HostName, err)})
 			slog.Error("VPN connection failed", "server", server.HostName, "error", err)
 		}
-	}(*selected, gen)
+	}(*selected)
 	return nil
 }
 
@@ -254,17 +299,25 @@ func (s *Service) Disconnect() error {
 		s.mu.Unlock()
 		return nil
 	}
-	s.connectGen++
+	shouldCancel := s.processRunning || s.status.State == "connected"
+	launchInProgress := s.launchingAttempt != 0
+	s.connectAttempt++ // invalidate any config fetch that has not launched yet
+	s.processRunning = false
 	s.status = ConnectionStatus{State: "disconnecting"}
 	s.mu.Unlock()
-	s.emit("vpn:status", ConnectionStatus{State: "disconnecting"})
+	s.emit("vpn:status", s.GetConnectionStatus())
 
-	connect.Cancel()
+	// A config fetch has no OpenVPN process to cancel. If Connect is currently
+	// launching, its goroutine observes the invalidated attempt and cancels as
+	// soon as the launch call returns.
+	if shouldCancel && !launchInProgress {
+		connect.Cancel()
+	}
 	s.mu.Lock()
 	s.connecting = false
 	s.status = ConnectionStatus{State: "disconnected"}
 	s.mu.Unlock()
-	s.emit("vpn:status", ConnectionStatus{State: "disconnected"})
+	s.emit("vpn:status", s.GetConnectionStatus())
 	return nil
 }
 

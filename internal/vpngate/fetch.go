@@ -11,23 +11,36 @@ import (
 	"time"
 )
 
-const officialAPIURL = "https://www.vpngate.net/api/iphone/"
+const (
+	mirrorAPIURL   = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
+	officialAPIURL = "https://www.vpngate.net/api/iphone/"
+)
 
 var httpClient = &http.Client{
 	Timeout: 30 * time.Second,
 }
 
-// Fetch downloads VPN Gate servers directly from the official VPN Gate API.
+// Fetch downloads VPN Gate servers from the jsDelivr mirror first and falls
+// back to the official VPN Gate API if the mirror fails.
 func Fetch() ([]Server, error) {
-	servers, err := fetchFromURL(officialAPIURL)
-	if err != nil {
-		return nil, fmt.Errorf("official VPN Gate API failed: %w", err)
-	}
-	if len(servers) == 0 {
-		return nil, fmt.Errorf("official VPN Gate API returned no valid servers")
-	}
+	return fetchFromSources([]string{mirrorAPIURL, officialAPIURL})
+}
 
-	return servers, nil
+func fetchFromSources(urls []string) ([]Server, error) {
+	var errs []string
+	for _, url := range urls {
+		servers, err := fetchFromURL(url)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", url, err))
+			continue
+		}
+		if len(servers) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: returned no valid servers", url))
+			continue
+		}
+		return servers, nil
+	}
+	return nil, fmt.Errorf("all VPN Gate sources failed (%s)", strings.Join(errs, "; "))
 }
 
 func fetchFromURL(url string) ([]Server, error) {

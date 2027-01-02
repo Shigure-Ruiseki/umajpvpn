@@ -11,7 +11,6 @@ import {
   Terminal,
   Trash2,
   PlugZap,
-  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -357,33 +356,6 @@ function App() {
             </section>
           </div>
         )}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
-          <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <ShieldCheck className="size-5" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold tracking-tight">UmaJPVPN</div>
-              <div className="text-xs text-muted-foreground">Japan relay manager</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="hidden h-8 gap-2 border-emerald-900/70 bg-emerald-950/40 px-3 text-emerald-400 sm:inline-flex">
-              <span className="size-1.5 rounded-full bg-emerald-400" /> Engine ready
-            </Badge>
-            <Button variant="outline" size="icon" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings">
-              <Settings />
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdates}>
-              <Download className={checkingUpdates ? "animate-spin" : ""} />
-              {checkingUpdates ? "Checking…" : "Check updates"}
-            </Button>
-            <Button variant="outline" size="icon" onClick={() => void refresh()} disabled={loading} aria-label="Refresh servers">
-              <RefreshCw className={loading ? "animate-spin" : ""} />
-            </Button>
-          </div>
-        </header>
-
         <section className="flex shrink-0 flex-wrap items-end justify-between gap-3 py-5">
           <div>
             <div className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Connection · v{version}</div>
@@ -441,9 +413,6 @@ function App() {
               <Button size="sm" onClick={() => void quickConnect()} disabled={loading || busy || connected || autoConnecting || visibleServers.length === 0}>
                 <Zap /> {autoConnecting ? "Trying servers…" : "Quick connect"}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
-                <ArrowDownUp /> Refresh
-              </Button>
             </div>
           </div>
 
@@ -489,7 +458,7 @@ function App() {
                   {visibleServers.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={5} className="h-28 text-center text-sm text-muted-foreground">
-                        {loading ? "Loading Japan VPN Gate relays…" : "No servers found. Refresh the list or change your search."}
+                        {loading ? "Loading Japan VPN Gate relays…" : "No servers found. Try changing your search."}
                       </TableCell>
                     </TableRow>
                   )}
@@ -517,8 +486,15 @@ function App() {
           <Separator className="mb-4" />
           <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> {servers.length} Japan relays loaded</span>
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-2"><Activity className="size-3.5" /> API split tunneling enabled</span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="mr-1 inline-flex items-center gap-2"><Activity className="size-3.5" /> API split tunneling enabled</span>
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => setSettingsOpen(true)}>
+                <Settings className="size-3.5" /> Settings
+              </Button>
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => void checkForUpdates()} disabled={checkingUpdates}>
+                <Download className={`size-3.5 ${checkingUpdates ? "animate-spin" : ""}`} />
+                {checkingUpdates ? "Checking…" : "Check updates"}
+              </Button>
               <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-expanded={consoleOpen} aria-controls="vpn-console" onClick={() => setConsoleOpen((open) => !open)}>
                 <Terminal className="size-3.5" /> Console <span className="font-mono text-[10px] text-muted-foreground">{logs.length}</span>
                 {consoleOpen ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}

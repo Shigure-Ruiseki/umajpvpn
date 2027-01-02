@@ -351,6 +351,21 @@ function App() {
             </section>
           </div>
         )}
+        <div className="flex justify-end">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />
+            </div>
+            <Button size="sm" onClick={() => void quickConnect()} disabled={loading || busy || connected || autoConnecting || visibleServers.length === 0}>
+              <Zap /> {autoConnecting ? "Trying servers…" : "Quick connect"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
+              <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
+            </Button>
+          </div>
+        </div>
+
         <Card className={`mb-5 shrink-0 overflow-hidden ${connected ? "border-emerald-900/70 bg-emerald-950/20" : "bg-card"}`}>
           <CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
             <div className={`grid size-12 shrink-0 place-items-center rounded-xl ${connected ? "bg-emerald-900/50 text-emerald-300" : "bg-muted text-foreground"}`}>
@@ -382,21 +397,6 @@ function App() {
         {updateMessage && <div role="status" className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{updateMessage}</div>}
 
         <section className="flex min-h-0 flex-1 flex-col gap-4">
-          <div className="flex justify-end">
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />
-              </div>
-              <Button size="sm" onClick={() => void quickConnect()} disabled={loading || busy || connected || autoConnecting || visibleServers.length === 0}>
-                <Zap /> {autoConnecting ? "Trying servers…" : "Quick connect"}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
-                <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
-              </Button>
-            </div>
-          </div>
-
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="server-list-scroll min-h-0 flex-1 overflow-auto">
               <Table>

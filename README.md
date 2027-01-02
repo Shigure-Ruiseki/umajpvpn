@@ -95,4 +95,4 @@ By default, closing the main window hides UmaJPVPN in the system tray so the VPN
 
 ## License
 
-MIT
+UmaJPVPN is licensed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) for the complete license text.

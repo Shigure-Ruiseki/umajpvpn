@@ -4,7 +4,6 @@ import {
   ArrowDownUp,
   Download,
   Gauge,
-  Globe2,
   ArrowDown,
   ArrowUp,
   Terminal,
@@ -38,7 +37,7 @@ import {
   RefreshServers,
   SetMinimizeOnClose,
 } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/service";
-import { CheckForUpdates, GetVersion } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
+import { CheckForUpdates } from "../bindings/github.com/shigure-ruiseki/umajpvpn/internal/app/updateservice";
 
 type Server = {
   hostName: string;
@@ -66,7 +65,6 @@ function App() {
   const [autoConnecting, setAutoConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [version, setVersion] = useState("...");
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -98,7 +96,6 @@ function App() {
 
   useEffect(() => {
     void refresh();
-    void GetVersion().then(setVersion).catch(() => setVersion("unknown"));
     void GetPreferences()
       .then((preferences) => setMinimizeOnCloseState(preferences.minimizeOnClose))
       .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
@@ -354,16 +351,6 @@ function App() {
             </section>
           </div>
         )}
-        <section className="flex shrink-0 flex-wrap items-end justify-between gap-3 py-5">
-          <div>
-            <div className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Connection · v{version}</div>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight">VPN Gate</h1>
-          </div>
-          <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs text-muted-foreground">
-            <Globe2 /> Japan VPN relay network
-          </Badge>
-        </section>
-
         <Card className={`mb-5 shrink-0 overflow-hidden ${connected ? "border-emerald-900/70 bg-emerald-950/20" : "bg-card"}`}>
           <CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
             <div className={`grid size-12 shrink-0 place-items-center rounded-xl ${connected ? "bg-emerald-900/50 text-emerald-300" : "bg-muted text-foreground"}`}>
@@ -395,15 +382,8 @@ function App() {
         {updateMessage && <div role="status" className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{updateMessage}</div>}
 
         <section className="flex min-h-0 flex-1 flex-col gap-4">
-          <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-end">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">VPN Gate · Japan</div>
-              <h2 className="mt-1 flex items-center gap-2 text-xl font-semibold tracking-tight">
-                Available servers
-                <Badge variant="secondary" className="tabular-nums">{visibleServers.length}</Badge>
-              </h2>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex justify-end">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search host, IP, operator…" className="h-9 pl-9" />

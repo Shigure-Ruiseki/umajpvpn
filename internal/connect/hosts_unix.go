@@ -21,41 +21,21 @@ func PrepareGameAPIHosts() error {
 }
 
 func ensureGameAPIHosts() error {
-	ips, err := resolveIPv4WithNSLookup(gameAPIHostname)
+	tmpPath, needsUpdate, err := prepareGameAPIHostsFile()
 	if err != nil {
-		return fmt.Errorf("resolve %s with nslookup: %w", gameAPIHostname, err)
+		return err
 	}
-	if len(ips) == 0 {
-		return fmt.Errorf("nslookup returned no IPv4 addresses for %s", gameAPIHostname)
-	}
-
-	hostsPath := "/etc/hosts"
-	original, err := os.ReadFile(hostsPath)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", hostsPath, err)
-	}
-
-	updated, err := replaceManagedHostsBlock(original, ips)
-	if err != nil {
-		return fmt.Errorf("update managed entries in %s: %w", hostsPath, err)
-	}
-	if bytes.Equal(original, updated) {
+	if !needsUpdate {
 		return nil
 	}
-
-	tmp, err := os.CreateTemp("", "umajpvpn-hosts-*")
-	if err != nil {
-		return fmt.Errorf("create temporary hosts file: %w", err)
-	}
-	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	if _, err := tmp.Write(updated); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write temporary hosts file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary hosts file: %w", err)
+	hostsPath := "/etc/hosts"
+	if runtime.GOOS == "linux" && os.Getuid() != 0 {
+		if err := helperInstallHosts(tmpPath); err != nil {
+			return fmt.Errorf("update %s: %w", hostsPath, err)
+		}
+		return nil
 	}
 
 	installArgs := []string{"install", "-m", "0644", tmpPath, hostsPath}
@@ -73,6 +53,47 @@ func ensureGameAPIHosts() error {
 		return fmt.Errorf("update %s: %w: %s", hostsPath, err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+func prepareGameAPIHostsFile() (string, bool, error) {
+	ips, err := resolveIPv4WithNSLookup(gameAPIHostname)
+	if err != nil {
+		return "", false, fmt.Errorf("resolve %s with nslookup: %w", gameAPIHostname, err)
+	}
+	if len(ips) == 0 {
+		return "", false, fmt.Errorf("nslookup returned no IPv4 addresses for %s", gameAPIHostname)
+	}
+
+	hostsPath := "/etc/hosts"
+	original, err := os.ReadFile(hostsPath)
+	if err != nil {
+		return "", false, fmt.Errorf("read %s: %w", hostsPath, err)
+	}
+
+	updated, err := replaceManagedHostsBlock(original, ips)
+	if err != nil {
+		return "", false, fmt.Errorf("update managed entries in %s: %w", hostsPath, err)
+	}
+	if bytes.Equal(original, updated) {
+		return "", false, nil
+	}
+
+	tmp, err := os.CreateTemp("", "umajpvpn-hosts-*")
+	if err != nil {
+		return "", false, fmt.Errorf("create temporary hosts file: %w", err)
+	}
+	tmpPath := tmp.Name()
+
+	if _, err := tmp.Write(updated); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", false, fmt.Errorf("write temporary hosts file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", false, fmt.Errorf("close temporary hosts file: %w", err)
+	}
+	return tmpPath, true, nil
 }
 
 func resolveIPv4WithNSLookup(hostname string) ([]net.IP, error) {

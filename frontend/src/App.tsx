@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import {
   Activity,
@@ -67,6 +67,7 @@ function App() {
   const [version, setVersion] = useState("...");
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
+  const quickConnectCancelRef = useRef<(() => void) | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -137,8 +138,16 @@ function App() {
     return <button className={`inline-flex items-center gap-1.5 transition-colors hover:text-foreground ${active ? "text-foreground" : ""}`} onClick={() => changeSort(sort)}>{label}{active ? sortDirection === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowDownUp className="size-3 opacity-40" />}</button>;
   }
 
-  function waitForConnectionResult(ip: string): Promise<void> {
-    return new Promise((resolve, reject) => {
+  function stopQuickConnect() {
+    if (quickConnectCancelRef.current) {
+      quickConnectCancelRef.current();
+      quickConnectCancelRef.current = null;
+    }
+  }
+
+  function waitForConnectionResult(ip: string): { promise: Promise<void>; cancel: () => void } {
+    let cancelFn = () => {};
+    const promise = new Promise<void>((resolve, reject) => {
       let settled = false;
       let off = () => {};
       const finish = (error?: Error) => {
@@ -148,6 +157,7 @@ function App() {
         clearTimeout(timeout);
         error ? reject(error) : resolve();
       };
+      cancelFn = () => finish(new Error("QUICK_CONNECT_CANCELLED"));
       const timeout = window.setTimeout(() => finish(new Error("Connection attempt timed out")), 35_000);
       off = Events.On("vpn:status", (event) => {
         const next = event.data as Status;
@@ -155,10 +165,14 @@ function App() {
         else if (next.state === "error") finish(new Error(next.error || `Could not connect to ${ip}`));
       });
     });
+    return { promise, cancel: cancelFn };
   }
 
   async function connectServer(ip: string) {
-    if (autoConnecting || busy || connected) return;
+    if (autoConnecting) {
+      stopQuickConnect();
+      appendLog("info", "Quick connect cancelled · switching to selected server");
+    }
     const server = servers.find((item) => item.ip === ip);
     setError("");
     appendLog("info", `Connect requested · ${server?.hostName ?? ip} (${ip})`);
@@ -176,20 +190,33 @@ function App() {
     const candidates = visibleServers;
     if (candidates.length === 0) return;
 
+    let cancelled = false;
+    let cancelCurrentWait = () => {};
+    quickConnectCancelRef.current = () => {
+      cancelled = true;
+      cancelCurrentWait();
+    };
+
     setAutoConnecting(true);
     setError("");
     appendLog("info", `Auto connect started · trying ${candidates.length} Japan VPN servers`);
     try {
       for (let index = 0; index < candidates.length; index++) {
+        if (cancelled) return;
         const server = candidates[index];
         appendLog("info", `Attempt ${index + 1}/${candidates.length} · ${server.hostName} (${server.ip})`);
-        const result = waitForConnectionResult(server.ip);
+        const wait = waitForConnectionResult(server.ip);
+        cancelCurrentWait = wait.cancel;
         try {
           await Connect(server.ip);
-          await result;
+          await wait.promise;
+          if (cancelled) return;
           appendLog("success", `Connected · ${server.hostName}`);
           return;
         } catch (cause) {
+          if (cancelled || (cause instanceof Error && cause.message === "QUICK_CONNECT_CANCELLED")) {
+            return;
+          }
           const message = cause instanceof Error ? cause.message : String(cause);
           appendLog("error", `Failed · ${server.hostName} · ${message}`);
           await Disconnect().catch(() => undefined);
@@ -197,11 +224,13 @@ function App() {
         }
       }
     } finally {
+      quickConnectCancelRef.current = null;
       setAutoConnecting(false);
     }
   }
 
   async function disconnect() {
+    stopQuickConnect();
     try {
       appendLog("info", "Disconnect requested");
       await Disconnect();
@@ -349,7 +378,7 @@ function App() {
                       <TableCell className="text-sm tabular-nums text-muted-foreground">{server.sessions.toLocaleString()}</TableCell>
                       <TableCell className="pr-5">
                         <div className="flex items-center justify-end gap-2">
-                          <Button size="sm" variant="outline" disabled={busy || connected || autoConnecting} onClick={() => void connectServer(server.ip)}>
+                          <Button size="sm" variant="outline" onClick={() => void connectServer(server.ip)}>
                             <PlugZap /> Connect
                           </Button>
                         </div>

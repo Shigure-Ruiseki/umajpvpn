@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -55,10 +56,14 @@ func Connect(hostname string, ovpnConfig []byte) (int, error) {
 		logEvent("error", fmt.Sprintf("Administrator authorization failed · %v", err))
 		return 0, err
 	}
-	logEvent("info", "Preparing Game API host routing")
-	if err := ensureGameAPIHosts(); err != nil {
-		logEvent("error", fmt.Sprintf("Game API host preparation failed · %v", err))
-		return 0, err
+	if runtime.GOOS != "linux" || os.Getuid() == 0 {
+		logEvent("info", "Preparing Game API host routing")
+		if err := ensureGameAPIHosts(); err != nil {
+			logEvent("error", fmt.Sprintf("Game API host preparation failed · %v", err))
+			return 0, err
+		}
+	} else {
+		logEvent("info", "Game API host routing will be applied in the single elevated launch")
 	}
 
 	sanitized := sanitizeConfig(ovpnConfig)

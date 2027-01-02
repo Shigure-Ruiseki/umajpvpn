@@ -326,92 +326,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-macos:
-    name: macOS ${{ matrix.arch }} PKG, DMG and archive
-    needs: [prepare, test]
-    if: >-
-      needs.test.result == 'success' &&
-      (startsWith(github.ref, 'refs/tags/v') ||
-       github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:full-package')))
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: macos-15-intel
-          - arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      GOARCH: ${{ matrix.arch }}
-      CGO_ENABLED: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Generate bindings and build frontend
-        run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          wails3 generate bindings -ts
-          cd frontend
-          npm ci
-          npm run build
-      - name: Build macOS app bundle and installers
-        run: |
-          set -euo pipefail
-          mkdir -p bin/UmaJPVPN.app/Contents/MacOS bin/UmaJPVPN.app/Contents/Resources
-          go build -tags production -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${VERSION}" -o bin/umajpvpn .
-          install -m 0755 bin/umajpvpn bin/UmaJPVPN.app/Contents/MacOS/umajpvpn
-          APP_VERSION="${VERSION%%[-+]*}"
-          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then APP_VERSION="0.0.0"; fi
-          cat > bin/UmaJPVPN.app/Contents/Info.plist <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleName</key><string>UmaJPVPN</string>
-            <key>CFBundleExecutable</key><string>umajpvpn</string>
-            <key>CFBundleIdentifier</key><string>com.shigure.umajpvpn</string>
-            <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
-            <key>CFBundleVersion</key><string>${APP_VERSION}</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict></plist>
-          EOF
-          hdiutil create -volname "UmaJPVPN" -srcfolder bin/UmaJPVPN.app -ov -format UDZO "bin/umajpvpn-v${VERSION}-macos-${GOARCH}.dmg"
-          pkgbuild --component bin/UmaJPVPN.app --install-location /Applications --identifier com.shigure.umajpvpn --version "$APP_VERSION" "bin/umajpvpn-v${VERSION}-macos-${GOARCH}.pkg"
-          tar -czf "bin/umajpvpn-v${VERSION}-macos-${GOARCH}.tar.gz" -C bin UmaJPVPN.app
-          tar -czf "bin/umajpvpn-v${VERSION}-macos-${GOARCH}-updater.tar.gz" -C bin UmaJPVPN.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: umajpvpn-macos-${{ matrix.arch }}
-          path: |
-            bin/umajpvpn-v${{ env.VERSION }}-macos-${{ matrix.arch }}.pkg
-            bin/umajpvpn-v${{ env.VERSION }}-macos-${{ matrix.arch }}.dmg
-            bin/umajpvpn-v${{ env.VERSION }}-macos-${{ matrix.arch }}.tar.gz
-            bin/umajpvpn-v${{ env.VERSION }}-macos-${{ matrix.arch }}-updater.tar.gz
-          if-no-files-found: error
-          retention-days: 7
-
   release:
     name: Publish GitHub Release
-    needs: [prepare, test, build-linux, build-windows, build-macos]
+    needs: [prepare, test, build-linux, build-windows]
     if: >-
       always() && startsWith(github.ref, 'refs/tags/v') &&
       needs.prepare.result == 'success' && needs.test.result == 'success' &&
-      needs.build-linux.result == 'success' && needs.build-windows.result == 'success' &&
-      needs.build-macos.result == 'success'
+      needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

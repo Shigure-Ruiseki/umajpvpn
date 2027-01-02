@@ -72,7 +72,9 @@ function App() {
   const [minimizeOnClose, setMinimizeOnCloseState] = useState(true);
   const quickConnectCancelRef = useRef<(() => void) | null>(null);
   const windowMinimizedRef = useRef(false);
-  const pendingLogsRef = useRef<LogEntry[]>([]);
+  const logBufferRef = useRef<LogEntry[]>([]);
+  const consoleOpenRef = useRef(consoleOpen);
+  consoleOpenRef.current = consoleOpen;
   const latestStatusRef = useRef<Status | null>(null);
 
   const refresh = useCallback(async () => {
@@ -119,9 +121,7 @@ function App() {
       windowMinimizedRef.current = minimized;
       document.documentElement.dataset.windowMinimized = String(minimized);
       if (!minimized) {
-        const pending = pendingLogsRef.current;
-        pendingLogsRef.current = [];
-        if (pending.length > 0) setLogs((current) => [...current, ...pending].slice(-300));
+        if (consoleOpenRef.current) setLogs(logBufferRef.current.slice());
         if (latestStatusRef.current) {
           const latestStatus = latestStatusRef.current;
           latestStatusRef.current = null;
@@ -163,12 +163,14 @@ function App() {
       level,
       message,
     };
-    if (windowMinimizedRef.current) {
-      pendingLogsRef.current.push(entry);
-      if (pendingLogsRef.current.length > 300) pendingLogsRef.current.splice(0, pendingLogsRef.current.length - 300);
-      return;
+    logBufferRef.current.push(entry);
+    if (logBufferRef.current.length > 300) {
+      logBufferRef.current.splice(0, logBufferRef.current.length - 300);
     }
-    setLogs((current) => [...current, entry].slice(-300));
+    // Keep collecting logs while the console is closed, but avoid triggering
+    // a React render for events that are not currently visible.
+    if (windowMinimizedRef.current || !consoleOpenRef.current) return;
+    setLogs(logBufferRef.current.slice());
   }
 
   function statusMessage(next: Status) {
@@ -457,7 +459,7 @@ function App() {
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Terminal className="size-3.5" /> Console <span className="font-mono text-[10px] text-muted-foreground/60">VPN / EVENTS</span></div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] text-muted-foreground">{logs.length} lines</span>
-                  <Button variant="ghost" size="icon-xs" title="Clear console" aria-label="Clear console" onClick={() => setLogs([])}><Trash2 /></Button>
+                  <Button variant="ghost" size="icon-xs" title="Clear console" aria-label="Clear console" onClick={() => { logBufferRef.current = []; setLogs([]); }}><Trash2 /></Button>
                 </div>
               </div>
               <div className="h-48 overflow-y-auto select-text px-4 py-3 font-mono text-[11px] leading-5" role="log" aria-live="polite">
@@ -476,8 +478,12 @@ function App() {
                 <Download className={`size-3.5 ${checkingUpdates ? "animate-spin" : ""}`} />
                 {checkingUpdates ? "Checking…" : "Check updates"}
               </Button>
-              <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-expanded={consoleOpen} aria-controls="vpn-console" onClick={() => setConsoleOpen((open) => !open)}>
-                <Terminal className="size-3.5" /> Console <span className="font-mono text-[10px] text-muted-foreground">{logs.length}</span>
+              <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-expanded={consoleOpen} aria-controls="vpn-console" onClick={() => setConsoleOpen((open) => {
+                const next = !open;
+                if (next) setLogs(logBufferRef.current.slice());
+                return next;
+              })}>
+                <Terminal className="size-3.5" /> Console
                 {consoleOpen ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
               </Button>
             </div>
